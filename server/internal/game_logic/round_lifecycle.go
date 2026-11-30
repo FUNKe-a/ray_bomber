@@ -47,7 +47,7 @@ func (m *Match) RemovePlayer(conn net.Conn) {
 	delete(m.Players, conn)
 }
 
-// Called after AdvanceTick has completed all world mutations.
+// Called after player commands and bomb resolution.
 func (m *Match) ResolveRoundStep() RoundStepResult {
 	if !m.started || m.result != nil {
 		return RoundStepResult{}
