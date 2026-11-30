@@ -1,18 +1,39 @@
 #include "GameSession.hpp"
-#include "GameSessionStates.hpp"
 #include "GameEvent.hpp"
 
 #include <utility>
 #include <exception>
+#include <stdexcept>
 
-GameSession::GameSession()
+GameSession::GameSession() = default;
+
+void GameSession::enter(SessionPhase next)
 {
-    enter<DisconnectedState>();
+    sessionPhase = next;
+    stateEnteredAt = Clock::now();
 }
 
 GameSession::State GameSession::getState() const
 {
-    return currentState->id();
+    switch (sessionPhase)
+    {
+        case SessionPhase::Disconnected: return State::Disconnected;
+        case SessionPhase::Connecting:   return State::Connecting;
+        case SessionPhase::Joining:      return State::Joining;
+        case SessionPhase::Failed:       return State::Failed;
+        case SessionPhase::Joined:       break;
+    }
+
+    switch (round.getPhase())
+    {
+        case RoundController::Phase::Idle:          return State::Joined;
+        case RoundController::Phase::AwaitingSetup: return State::PreparingMatch;
+        case RoundController::Phase::AwaitingStart: return State::WaitingForMatchStart;
+        case RoundController::Phase::Playing:       return State::Playing;
+        case RoundController::Phase::Finished:      return State::Finished;
+    }
+
+    throw std::logic_error("Unknown round phase.");
 }
 
 void GameSession::connect(
@@ -26,7 +47,7 @@ void GameSession::connect(
     localName = std::move(playerName);
     game = Game{localName};
 
-    enter<ConnectingState>();
+    enter(SessionPhase::Connecting);
 
     client.connect(address, port);
 }
@@ -34,23 +55,18 @@ void GameSession::connect(
 void GameSession::disconnect()
 {
     client.disconnect();
-
+    round = RoundController{};
     game = Game{};
     localName.clear();
     errorMessage.clear();
-    enter<DisconnectedState>();
-    nextRequestId = 1;
-    preparingRoundId.reset();
-    roundResult.reset();
-    pendingReturnRequest.reset();
-    noticeMessage.clear();
+    enter(SessionPhase::Disconnected);
 }
 
 bool GameSession::advanceConnection()
 {
-    const auto state = getState();
+    const auto state = sessionPhase;
 
-    if (state == State::Disconnected || state == State::Failed)
+    if (state == SessionPhase::Disconnected || state == SessionPhase::Failed)
         return false;
 
     // Preserve the transport's specific error before checking isConnected().
@@ -60,7 +76,7 @@ bool GameSession::advanceConnection()
         return false;
     }
 
-    if (state == State::Connecting)
+    if (state == SessionPhase::Connecting)
     {
         if (!client.isConnected())
         {
@@ -79,7 +95,7 @@ bool GameSession::advanceConnection()
             return false;
         }
 
-        enter<JoiningState>();
+        enter(SessionPhase::Joining);
         return true;
     }
 
@@ -92,6 +108,18 @@ bool GameSession::advanceConnection()
     return true;
 }
 
+namespace
+{
+    bool isLobbyEvent(const GameEvent& event)
+    {
+        return std::holds_alternative<LobbyJoined>(event) ||
+               std::holds_alternative<LobbyLeaderChanged>(event) ||
+               std::holds_alternative<PlayerJoined>(event) ||
+               std::holds_alternative<PlayerLeft>(event) ||
+               std::holds_alternative<PlayerReadyChanged>(event);
+    }
+}
+
 void GameSession::update()
 {
     client.poll();
@@ -100,229 +128,63 @@ void GameSession::update()
         return;
 
     GameEvent event;
-
     while (client.receive(event))
     {
-        if (const auto* preparation = std::get_if<MatchPreparationStarted>(&event))
+        if (isLobbyEvent(event))
         {
-            if (getState() != State::Joined || preparation->roundId == 0)
-            {
-                fail("Received invalid match preparation.");
-                return;
-            }
-
-            roundResult.reset();
-            pendingReturnRequest.reset();
-            noticeMessage.clear();
-
-            preparingRoundId = preparation->roundId;
-            enter<PreparingMatchState>();
-            continue;
-        }
-
-        if (const auto* setup = std::get_if<MatchSetupReceived>(&event))
-        {
-            if (getState() != State::PreparingMatch || !preparingRoundId || setup->roundId != *preparingRoundId)
-            {
-                fail("Received setup for an unexpected round.");
-                return;
-            }
-
-            try
-            {
-                if (!game.prepareRound(*setup))
-                {
-                    fail("Server sent an invalid match setup.");
-                    return;
-                }
-            }
-            catch (const std::exception&)
-            {
-                fail("Could not prepare the round.");
-                return;
-            }
-
-            nextRequestId = 1;
-            client.matchReady(game.getRoundId());
-
-            if (client.getConnectionState() == Client::ConnectionState::Failed)
-            {
-                fail(client.getError());
-                return;
-            }
-
-            enter<WaitingForMatchStartState>();
-            continue;
-        }
-
-        if (const auto* started = std::get_if<MatchStarted>(&event))
-        {
-            if (getState() != State::WaitingForMatchStart ||
-                !preparingRoundId ||
-                started->roundId != *preparingRoundId ||
-                started->roundId != game.getRoundId())
-            {
-                fail("Received match start for an unprepared round.");
-                return;
-            }
-
+            // Membership updates also matter during a round and on results.
             game.handleEvent(event);
 
-            preparingRoundId.reset();
-            enter<PlayingState>();
-            continue;
-        }
+            if (sessionPhase == SessionPhase::Joining && game.hasJoinedLobby())
+                enter(SessionPhase::Joined);
 
-        if (const auto* ended = std::get_if<MatchEndedReceived>(&event))
-        {
-            const auto& result = ended->result;
-
-            if (result.roundId == 0 || result.roundId != game.getRoundId())
-                continue;
-
-            // Ignore a duplicate result for the finished round.
-            if (getState() == State::Finished)
-                continue;
-
-            if (getState() != State::Playing)
+            if (sessionPhase == SessionPhase::Joined && !game.hasJoinedLobby())
             {
-                fail("Received round results before gameplay started.");
+                fail("You are no longer in the game.");
                 return;
             }
-
-            roundResult = result;
-
-            if (roundResult->winnerId)
-            {
-                const auto winnerId = *roundResult->winnerId;
-                const auto* winner = game.getPlayer(winnerId);
-
-                roundResult->winnerName =
-                    winner && !winner->getName().empty()
-                        ? winner->getName()
-                        : "Player " + std::to_string(winnerId);
-            }
-
-            pendingReturnRequest.reset();
-            noticeMessage.clear();
-
-            enter<FinishedState>();
-            continue;
         }
-
-        if (const auto* reset = std::get_if<LobbyResetReceived>(&event))
+        else if (auto error = round.handleEvent(event, client, game))
         {
-            const auto expectedRound =
-                preparingRoundId.value_or(game.getRoundId());
-
-            if (expectedRound == 0 || reset->roundId != expectedRound)
-                continue;
-
-            const bool isPreparing =
-                getState() == State::PreparingMatch ||
-                getState() == State::WaitingForMatchStart;
-
-            if (reset->reason == LobbyResetReason::RoundFinished)
-            {
-                if (getState() != State::Finished)
-                {
-                    fail("Received a finished-round reset in an invalid phase.");
-                    return;
-                }
-
-                noticeMessage = "Round finished. Ready up for the next round.";
-            }
-            else
-            {
-                if (!isPreparing)
-                {
-                    fail("Received a preparation reset in an invalid phase.");
-                    return;
-                }
-
-                noticeMessage =
-                    reset->reason == LobbyResetReason::PreparationTimeout
-                        ? "Preparation timed out. Ready up to try again."
-                        : "Preparation cancelled because a player disconnected.";
-            }
-
-            game.resetRound();
-
-            roundResult.reset();
-            pendingReturnRequest.reset();
-            preparingRoundId.reset();
-
-            nextRequestId = 1;
-            enter<JoinedState>();
-            continue;
-        }
-
-        if (const auto* rejected = std::get_if<ActionRejectedReceived>(&event))
-        {
-            if (getState() == State::Finished &&
-                rejected->roundId == game.getRoundId() &&
-                pendingReturnRequest &&
-                rejected->requestId == *pendingReturnRequest)
-            {
-                pendingReturnRequest.reset();
-                noticeMessage = "Return request rejected. You can try again.";
-            }
-        }
-
-        // Gameplay updates must not alter a round before StartMatch.
-        const bool isWorldEvent =
-            std::holds_alternative<PlayerMoved>(event) ||
-            std::holds_alternative<WorldSnapshotReceived>(event) ||
-            std::holds_alternative<PlayerEliminatedReceived>(event);
-
-        if (isWorldEvent && getState() != State::Playing)
-            continue;
-
-        if (std::holds_alternative<ActionRejectedReceived>(event) &&
-            getState() != State::Playing && getState() != State::Finished)
-            continue;
-
-        game.handleEvent(event);
-
-        if (getState() == State::Joining && game.hasJoinedLobby())
-        {
-            enter<JoinedState>();
-        }
-        else if (getState() != State::Joining && !game.hasJoinedLobby())
-        {
-            fail("You are no longer in the game.");
+            fail(std::move(*error));
             return;
         }
     }
 
-    if (getState() == State::Joining &&
+    if (sessionPhase == SessionPhase::Joining &&
         Clock::now() - stateEnteredAt >= JoinTimeout)
     {
         fail("Timed out waiting for the server to accept the lobby join.");
         return;
     }
 
-    currentState->checkTimeout(*this);
+    if (auto error = round.checkTimeout())
+        fail(std::move(*error));
 }
 
 void GameSession::setReady(bool ready)
 {
-    currentState->setReady(*this, ready);
+    if (getState() == State::Joined)
+        client.setReady(ready);
 }
 
 void GameSession::move(Direction direction)
 {
-    currentState->move(*this, direction);
+    if (auto error = round.move(direction, client, game))
+        fail(std::move(*error));
 }
+
 
 void GameSession::placeBomb()
 {
-    currentState->placeBomb(*this);
+    if (auto error = round.placeBomb(client, game))
+        fail(std::move(*error));
 }
 
 void GameSession::requestGameStart()
 {
-    currentState->requestGameStart(*this);
+    if (getState() == State::Joined && game.isLocalPlayerLeader())
+        client.requestGameStart();
 }
 
 const std::string& GameSession::getError() const
@@ -345,26 +207,7 @@ void GameSession::fail(std::string message)
     disconnect();
 
     errorMessage = std::move(message);
-    enter<FailedState>();
-}
-
-std::optional<std::uint64_t> GameSession::takeGameplayRequestId()
-{
-    if (!client.isConnected())
-        return std::nullopt;
-
-    const auto* player = game.getLocalPlayer();
-
-    if (player == nullptr || !player->hasPosition() || player->isEliminated())
-        return std::nullopt;
-
-    if (nextRequestId == 0)
-    {
-        fail("Gameplay request IDs exhausted.");
-        return std::nullopt;
-    }
-
-    return nextRequestId++;
+    enter(SessionPhase::Failed);
 }
 
 Game::PresentationSubscription GameSession::observe(Game::PresentationCallback callback)
@@ -374,65 +217,22 @@ Game::PresentationSubscription GameSession::observe(Game::PresentationCallback c
 
 const std::optional<RoundResult>& GameSession::getRoundResult() const
 {
-    return roundResult;
+    return round.getResult();
 }
+
 
 const std::string& GameSession::getNotice() const
 {
-    return noticeMessage;
+    return round.getNotice();
 }
 
 bool GameSession::isWaitingForLobbyReset() const
 {
-    return pendingReturnRequest.has_value();
+    return round.isWaitingForLobbyReset();
 }
 
 void GameSession::requestReturnToLobby()
 {
-    currentState->requestReturnToLobby(*this);
-}
-
-void GameSession::sendMove(Direction direction)
-{
-    const auto requestId = takeGameplayRequestId();
-    if (!requestId)
-        return;
-
-    client.move(direction, game.getRoundId(), *requestId);
-}
-
-void GameSession::sendPlaceBomb()
-{
-    const auto requestId = takeGameplayRequestId();
-    if (!requestId)
-        return;
-
-    client.placeBomb(game.getRoundId(), *requestId);
-}
-
-void GameSession::sendReturnToLobby()
-{
-    if (!client.isConnected() ||
-        !roundResult ||
-        pendingReturnRequest ||
-        !game.isLocalPlayerLeader())
-    {
-        return;
-    }
-
-    if (nextRequestId == 0)
-    {
-        fail("Request IDs exhausted.");
-        return;
-    }
-
-    const auto requestId = nextRequestId++;
-    pendingReturnRequest = requestId;
-    returnRequestedAt = Clock::now();
-    noticeMessage.clear();
-
-    client.returnToLobby(roundResult->roundId, requestId);
-
-    if (client.getConnectionState() == Client::ConnectionState::Failed)
-        fail(client.getError());
+    if (auto error = round.requestReturnToLobby(client, game))
+        fail(std::move(*error));
 }
