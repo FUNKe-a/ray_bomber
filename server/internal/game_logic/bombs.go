@@ -3,7 +3,6 @@ package gamelogic
 import (
 	"net"
 	"slices"
-	"sort"
 
 	"github.com/FUNKe-a/ray_bomber/server/internal/gen/protocol"
 )
@@ -90,7 +89,7 @@ func (m *Match) IsBlastActive(position Position) bool {
 	return exists && expiresAt > m.serverTick
 }
 
-func (m *Match) AdvanceTick() {
+func (m *Match) BeginTick() {
 	if !m.started {
 		return
 	}
@@ -101,6 +100,12 @@ func (m *Match) AdvanceTick() {
 		if expiresAt <= m.serverTick {
 			delete(m.blasts, position)
 		}
+	}
+}
+
+func (m *Match) ResolveBombs() {
+	if !m.started {
+		return
 	}
 
 	var queue []uint64
@@ -114,9 +119,7 @@ func (m *Match) AdvanceTick() {
 	}
 
 	// Go map iteration order must not determine explosion ordering.
-	sort.Slice(queue, func(i, j int) bool {
-		return queue[i] < queue[j]
-	})
+	slices.Sort(queue)
 
 	// Freeze bomb positions for this tick's propagation calculations.
 	bombPositions := make(map[Position]uint64, len(m.bombAt))

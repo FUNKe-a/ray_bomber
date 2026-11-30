@@ -43,12 +43,17 @@ func GetMessage(conn net.Conn, envelope *protocol.Envelope) error {
 }
 
 func SendMessage(conn net.Conn, envelope *protocol.Envelope) error {
+	p, err := peerFor(conn)
+	if err != nil {
+		return err
+	}
+
 	packet, err := serialize(envelope)
 	if err != nil {
 		return err
 	}
 
-	return writePacket(conn, packet)
+	return p.enqueue(packet)
 }
 
 func BroadcastMessage(
@@ -63,7 +68,12 @@ func BroadcastMessage(
 	var errs []error
 
 	for conn := range playerConns {
-		if err := writePacket(conn, packet); err != nil {
+		p, err := peerFor(conn)
+		if err == nil {
+			err = p.enqueue(packet)
+		}
+
+		if err != nil {
 			errs = append(errs, err)
 		}
 	}

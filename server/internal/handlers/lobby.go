@@ -12,7 +12,7 @@ import (
 
 func handleJoinLobbyRequest(conn net.Conn, msg *protocol.JoinLobbyRequest) error {
 	if lobby.Phase != gamelogic.PhaseLobby || lobby.IsFull() {
-		return conn.Close()
+		return netio.Disconnect(conn)
 	}
 
 	id, color, err := lobby.AddMember(conn, msg.Username)

@@ -9,6 +9,8 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+const TickRateHz = 20
+
 type MatchPlayer struct {
 	ID       uint32
 	spawn    *protocol.Cell
@@ -135,7 +137,7 @@ func NewMatch(lobbyMembers iter.Seq[net.Conn], gameMap *GameMap) *Match {
 		board:   gameMap.Board,
 
 		rules: &protocol.RoundRules{
-			TickRateHz:            20,
+			TickRateHz:            TickRateHz,
 			BombCapacity:          1,
 			BombFuseTicks:         60,
 			BlastDurationTicks:    10,

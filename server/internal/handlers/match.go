@@ -156,12 +156,12 @@ func (mh *matchHandler) handlePlaceBombRequest(
 	return nil
 }
 
-func (mh *matchHandler) handleTick() error {
+func (mh *matchHandler) finishTick() error {
 	if mh.Match == nil || lobby.Phase != gamelogic.PhasePlaying {
 		return nil
 	}
 
-	mh.Match.AdvanceTick()
+	mh.Match.ResolveBombs()
 	step := mh.Match.ResolveRoundStep()
 
 	if step.Result != nil {

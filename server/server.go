@@ -12,7 +12,6 @@ import (
 	netio "github.com/FUNKe-a/ray_bomber/server/internal/net_io"
 )
 
-
 func main() {
 	setupLogLevel()
 
@@ -31,7 +30,7 @@ func main() {
 	slog.Info("TCP socket opened on 127.0.0.1:6769")
 
 	messages := make(chan netio.MsgWrapper, 30)
-	go handlers.TCPHandleMessages(messages)
+	go handlers.RunSimulation(messages)
 
 	for {
 		conn, err := ln.Accept()
@@ -41,7 +40,7 @@ func main() {
 		}
 
 		slog.Debug("Client connected", "address", conn.RemoteAddr().String())
-		go netio.ReadMessages(conn, messages)
+		go netio.ServeConnection(conn, messages)
 	}
 }
 
