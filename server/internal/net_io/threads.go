@@ -1,9 +1,10 @@
 package netio
 
 import (
-	"github.com/FUNKe-a/ray_bomber/server/internal/gen/protocol"
 	"log/slog"
 	"net"
+
+	"github.com/FUNKe-a/ray_bomber/server/internal/gen/protocol"
 )
 
 type MsgWrapper struct {
@@ -12,10 +13,13 @@ type MsgWrapper struct {
 	Disconnected bool
 }
 
-func ReadMessages(conn net.Conn, messages chan<- MsgWrapper) {
+func ServeConnection(conn net.Conn, messages chan<- MsgWrapper) {
+	p := newPeer(conn)
+	go p.writeLoop()
+
 	defer func() {
-		conn.Close()
-		messages <- MsgWrapper{Conn: conn, Disconnected: true}
+		p.stop()
+		messages <- MsgWrapper{Conn: p, Disconnected: true}
 	}()
 
 	for {
@@ -26,6 +30,6 @@ func ReadMessages(conn net.Conn, messages chan<- MsgWrapper) {
 			return
 		}
 
-		messages <- MsgWrapper{Conn: conn, Msg: &envelope}
+		messages <- MsgWrapper{Conn: p, Msg: &envelope}
 	}
 }

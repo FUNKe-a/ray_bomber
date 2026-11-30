@@ -40,7 +40,7 @@ func main() {
 		}
 
 		slog.Debug("Client connected", "address", conn.RemoteAddr().String())
-		go netio.ReadMessages(conn, messages)
+		go netio.ServeConnection(conn, messages)
 	}
 }
 
