@@ -115,14 +115,14 @@ namespace
         return theme;
     }
 
-    bool everyoneReady(const Game& game)
+    bool everyoneReady(const Lobby& lobby)
     {
-        if (game.getPlayers().size() < 2)
+        if (lobby.getMembers().size() < 2)
             return false;
 
         return std::all_of(
-            game.getPlayers().begin(),
-            game.getPlayers().end(),
+            lobby.getMembers().begin(),
+            lobby.getMembers().end(),
             [](const auto& entry)
             {
                 return entry.second.isReady();
@@ -134,8 +134,8 @@ namespace
     {
         return
             session.getState() == GameSession::State::Joined &&
-            session.getGame().isLocalPlayerLeader() &&
-            everyoneReady(session.getGame());
+            session.getGame().lobby.isLocalPlayerLeader() &&
+            everyoneReady(session.getGame().lobby);
     }
 }
 
@@ -172,19 +172,19 @@ struct LobbyScene::Controls
 
     void refresh(const GameSession& session)
     {
-        const auto& game = session.getGame();
-        const auto* localPlayer = game.getLocalPlayer();
+        const auto& lobby = session.getGame().lobby;
+        const auto* member = lobby.getLocalMember();
 
         const bool joined = session.getState() == GameSession::State::Joined;
-        const bool localReady = localPlayer && localPlayer->isReady();
+        const bool localReady = member && member->isReady();
 
-        ready.setEnabled(joined && localPlayer != nullptr);
+        ready.setEnabled(joined && member != nullptr);
         ready.setLabel(localReady ? "CANCEL READY" : "READY UP");
         ready.setTheme(
             localReady ? UI::greenButtonTheme() : UI::amberButtonTheme()
         );
 
-        start.setVisible(game.isLocalPlayerLeader());
+        start.setVisible(lobby.isLocalPlayerLeader());
         start.setEnabled(canStartMatch(session));
         start.setLabel(joined ? "START ROUND" : "PREPARING...");
     }
@@ -248,9 +248,9 @@ std::optional<SceneTransition> LobbyScene::update()
     {
         case Controls::Action::ToggleReady:
         {
-            const auto* player = session.getGame().getLocalPlayer();
-            if (player)
-                session.setReady(!player->isReady());
+            const auto* member = session.getGame().lobby.getLocalMember();
+            if (member)
+                session.setReady(!member->isReady());
             break;
         }
 
@@ -271,13 +271,13 @@ std::optional<SceneTransition> LobbyScene::update()
 
 void LobbyScene::render() const
 {
-    const auto& game = session.getGame();
+    const auto& lobby = session.getGame().lobby;
     const auto state = session.getState();
-    const auto* localPlayer = game.getLocalPlayer();
+    const auto* member = lobby.getLocalMember();
 
     const bool joined = state == GameSession::State::Joined;
-    const bool localReady = localPlayer && localPlayer->isReady();
-    const bool leader = game.isLocalPlayerLeader();
+    const bool localReady = member && member->isReady();
+    const bool leader = lobby.isLocalPlayerLeader();
 
     DrawRectangle(
         0,
@@ -296,23 +296,23 @@ void LobbyScene::render() const
     DrawRectangleRounded(actions, 0.04f, 8, Panel);
 
     // Stable roster order.
-    std::vector<const Player*> players;
-    players.reserve(game.getPlayers().size());
+    std::vector<const LobbyMember*> members;
+    members.reserve(lobby.getMembers().size());
 
     int readyCount = 0;
 
-    for (const auto& entry : game.getPlayers())
+    for (const auto& entry : lobby.getMembers())
     {
-        players.push_back(&entry.second);
+        members.push_back(&entry.second);
 
         if (entry.second.isReady())
             ++readyCount;
     }
 
     std::sort(
-        players.begin(),
-        players.end(),
-        [](const Player* first, const Player* second)
+        members.begin(),
+        members.end(),
+        [](const LobbyMember* first, const LobbyMember* second)
         {
             return first->getId() < second->getId();
         }
@@ -328,7 +328,7 @@ void LobbyScene::render() const
 
     const std::string countLabel =
         std::to_string(readyCount) + " / " +
-        std::to_string(players.size()) + " ready";
+        std::to_string(members.size()) + " ready";
 
     UI::drawText(
         countLabel,
@@ -341,14 +341,14 @@ void LobbyScene::render() const
 
     float y = roster.y + 62.0f;
 
-    for (const Player* player : players)
+    for (const LobbyMember* player : members)
     {
         const bool isLocal =
-            player->getId() == game.getLocalPlayerId();
+            player->getId() == lobby.getLocalPlayerId();
 
-        const bool isLeader =
-            game.getLeaderId() &&
-            *game.getLeaderId() == player->getId();
+        const bool isLeader = 
+            lobby.getLeaderId() &&
+            *lobby.getLeaderId() == player->getId();
 
         const Rectangle row{
             roster.x + 20.0f,
@@ -429,10 +429,10 @@ void LobbyScene::render() const
         y += 80.0f;
     }
 
-    if (players.empty())
+    if (members.empty())
     {
         UI::drawText(
-            "Waiting for players...",
+            "Waiting for members...",
             roster.x + 20.0f,
             y,
             17.0f,
@@ -506,12 +506,12 @@ void LobbyScene::render() const
         phaseTitle = "Connecting";
         phaseHint = "Waiting for the lobby.";
     }
-    else if (players.size() < 2)
+    else if (members.size() < 2)
     {
-        phaseTitle = "Waiting for players";
-        phaseHint = "At least two players are needed.";
+        phaseTitle = "Waiting for members";
+        phaseHint = "At least two members are needed.";
     }
-    else if (!everyoneReady(game))
+    else if (!everyoneReady(lobby))
     {
         phaseTitle = "Waiting for readiness";
         phaseHint = "Everyone must be ready to start.";

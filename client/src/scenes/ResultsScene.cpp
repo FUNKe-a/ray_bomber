@@ -112,7 +112,7 @@ struct ResultsScene::Controls
 
     void refresh(const GameSession& session)
     {
-        const bool leader = session.getGame().isLocalPlayerLeader();
+        const bool leader = session.getGame().lobby.isLocalPlayerLeader();
         const bool waiting = session.isWaitingForLobbyReset();
 
         returnToLobby.setEnabled(
@@ -209,7 +209,7 @@ void ResultsScene::drawContent(Rectangle panel) const
     }
 
     const auto& game = session.getGame();
-    const bool isLeader = game.isLocalPlayerLeader();
+    const bool isLeader = game.lobby.isLocalPlayerLeader();
     const bool waiting = session.isWaitingForLobbyReset();
 
     const bool draw = result->outcome == RoundOutcome::Draw;
@@ -217,7 +217,7 @@ void ResultsScene::drawContent(Rectangle panel) const
     const bool localWinner =
         !draw &&
         result->winnerId &&
-        *result->winnerId == game.getLocalPlayerId();
+        *result->winnerId == game.lobby.getLocalPlayerId();
 
     const Color outcomeColor =
         draw ? Accent : localWinner ? Victory : Text;

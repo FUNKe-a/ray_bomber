@@ -4,7 +4,6 @@ struct Rectangle;
 
 class Game;
 class Map;
-class Player;
 
 class GameRenderer
 {
@@ -17,5 +16,4 @@ private:
 
     void drawMap(const Map& map) const;
     void drawPlayers(const Game& game) const;
-    void drawPlayer(const Player& player, bool isLocalPlayer) const;
 };

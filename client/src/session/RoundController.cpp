@@ -14,7 +14,7 @@ void RoundController::enter(Phase next)
 RoundController::Error RoundController::onPreparation(
     const MatchPreparationStarted& event, const Game& game)
 {
-    if (!game.hasJoinedLobby() || phase != Phase::Idle || event.roundId == 0)
+    if (!game.lobby.hasJoinedLobby() || phase != Phase::Idle || event.roundId == 0)
         return "Received invalid match preparation.";
 
     result.reset();
@@ -33,7 +33,7 @@ RoundController::Error RoundController::onSetup(
 
     try
     {
-        if (!game.prepareRound(event))
+        if (!game.world.prepareRound(event, game.lobby))
             return "Server sent an invalid match setup.";
     }
     catch (const std::exception&)
@@ -42,7 +42,7 @@ RoundController::Error RoundController::onSetup(
     }
 
     nextRequestId = 1;
-    client.matchReady(game.getRoundId());
+    client.matchReady(game.world.getRoundId());
 
     if (client.getConnectionState() == Client::ConnectionState::Failed)
         return client.getError();
@@ -56,7 +56,7 @@ RoundController::Error RoundController::onEnd(
 {
     const auto& incoming = event.result;
 
-    if (incoming.roundId == 0 || incoming.roundId != game.getRoundId())
+    if (incoming.roundId == 0 || incoming.roundId != game.world.getRoundId())
         return {};
 
     if (phase == Phase::Finished)
@@ -70,7 +70,7 @@ RoundController::Error RoundController::onEnd(
     if (result->winnerId)
     {
         const auto id = *result->winnerId;
-        const auto* winner = game.getPlayer(id);
+        const auto* winner = game.lobby.getMember(id);
         result->winnerName = winner && !winner->getName().empty()
             ? winner->getName()
             : "Player " + std::to_string(id);
@@ -85,7 +85,7 @@ RoundController::Error RoundController::onEnd(
 RoundController::Error RoundController::onReset(
     const LobbyResetReceived& event, Game& game)
 {
-    const auto expectedRound = preparingRoundId.value_or(game.getRoundId());
+    const auto expectedRound = preparingRoundId.value_or(game.world.getRoundId());
     if (expectedRound == 0 || event.roundId != expectedRound)
         return {};
 
@@ -128,12 +128,12 @@ RoundController::Error RoundController::handleEvent(
     {
         if (phase != Phase::AwaitingStart ||
             preparingRoundId != start->roundId ||
-            game.getRoundId() != start->roundId)
+            game.world.getRoundId() != start->roundId)
         {
             return "Received match start for an unprepared round.";
         }
 
-        game.handleEvent(event);
+        game.world.apply(*start);
         preparingRoundId.reset();
         enter(Phase::Playing);
         return {};
@@ -148,7 +148,7 @@ RoundController::Error RoundController::handleEvent(
     if (const auto* rejected = std::get_if<ActionRejectedReceived>(&event))
     {
         if (phase == Phase::Finished &&
-            rejected->roundId == game.getRoundId() &&
+            rejected->roundId == game.world.getRoundId() &&
             pendingReturn == rejected->requestId)
         {
             pendingReturn.reset();
@@ -156,14 +156,21 @@ RoundController::Error RoundController::handleEvent(
         }
 
         if (phase == Phase::Playing || phase == Phase::Finished)
-            game.handleEvent(event);
+            game.world.apply(*rejected);
 
         return {};
     }
 
     // Remaining round events are movement, snapshots, and eliminations.
     if (phase == Phase::Playing)
-        game.handleEvent(event);
+    {
+        if (const auto* moved = std::get_if<PlayerMoved>(&event))
+            game.world.apply(*moved);
+        else if (const auto* snapshot = std::get_if<WorldSnapshotReceived>(&event))
+            game.world.apply(*snapshot);
+        else if (const auto* eliminated = std::get_if<PlayerEliminatedReceived>(&event))
+            game.world.apply(*eliminated);
+    }
 
     return {};
 }
@@ -171,13 +178,12 @@ RoundController::Error RoundController::handleEvent(
 bool RoundController::canSendGameplayRequest(
     const Client& client, const Game& game) const
 {
-    const auto* player = game.getLocalPlayer();
+    const auto* player = game.world.getPlayer(game.lobby.getLocalPlayerId());
 
     return phase == Phase::Playing &&
            client.isConnected() &&
            player &&
-           player->hasPosition() &&
-           !player->isEliminated();
+           !player->eliminated;
 }
 
 RoundController::Error RoundController::move(
@@ -189,7 +195,7 @@ RoundController::Error RoundController::move(
     if (nextRequestId == 0)
         return "Gameplay request IDs exhausted.";
 
-    client.move(direction, game.getRoundId(), nextRequestId++);
+    client.move(direction, game.world.getRoundId(), nextRequestId++);
     return {};
 }
 
@@ -201,7 +207,7 @@ RoundController::Error RoundController::placeBomb(Client& client, const Game& ga
     if (nextRequestId == 0)
         return "Gameplay request IDs exhausted.";
 
-    client.placeBomb(game.getRoundId(), nextRequestId++);
+    client.placeBomb(game.world.getRoundId(), nextRequestId++);
     return {};
 }
 
@@ -209,7 +215,7 @@ RoundController::Error RoundController::requestReturnToLobby(
     Client& client, const Game& game)
 {
     if (phase != Phase::Finished || !client.isConnected() ||
-        !result || pendingReturn || !game.isLocalPlayerLeader())
+        !result || pendingReturn || !game.lobby.isLocalPlayerLeader())
     {
         return {};
     }

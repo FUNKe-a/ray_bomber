@@ -187,7 +187,7 @@ void PlayingScene::onGameNotification(const GameNotification& notification)
             static_cast<unsigned int>(elimination->playerId)
         );
 
-        if (elimination->playerId == session.getGame().getLocalPlayerId())
+        if (elimination->playerId == session.getGame().lobby.getLocalPlayerId())
         {
             actionMessage = "You are eliminated.";
             actionMessageExpiresAt = GetTime() + 3.0;
@@ -237,7 +237,7 @@ namespace
             );
 
             UI::drawText(
-                "Round ID " + std::to_string(game.getRoundId()),
+                "Round ID " + std::to_string(game.world.getRoundId()),
                 left,
                 bounds.y + 38.0f,
                 24.0f,
@@ -273,26 +273,24 @@ namespace
         float drawPlayerRoster(const Game& game, float left, float y, float width)
         {
             // Roster: local player first, then stable player-ID order.
-            std::vector<const Player*> players;
-            players.reserve(game.getPlayers().size());
+            std::vector<const LobbyMember*> players;
+            players.reserve(game.lobby.getMembers().size());
 
             int aliveCount = 0;
 
-            for (const auto& entry : game.getPlayers())
+            for (const auto& [id, member] : game.lobby.getMembers())
             {
-                const auto& player = entry.second;
-                players.push_back(&player);
+                players.push_back(&member);
 
-                if (player.hasPosition() && !player.isEliminated())
+                const auto* character = game.world.getPlayer(id);
+                if (character && !character->eliminated)
                     ++aliveCount;
             }
 
-            const auto localId = game.getLocalPlayerId();
+            const auto localId = game.lobby.getLocalPlayerId();
 
-            std::sort(
-                players.begin(),
-                players.end(),
-                [localId](const Player* first, const Player* second)
+            std::sort(players.begin(), players.end(),
+                [localId](const LobbyMember* first, const LobbyMember* second)
                 {
                     const bool firstLocal = first->getId() == localId;
                     const bool secondLocal = second->getId() == localId;
@@ -320,10 +318,11 @@ namespace
 
             y += 26.0f;
 
-            for (const Player* player : players)
+            for (const LobbyMember* player : players)
             {
+                const auto* character = game.world.getPlayer(player->getId());
                 const bool isLocal = player->getId() == localId;
-                const bool eliminated = player->isEliminated();
+                const bool eliminated = character && character->eliminated;
 
                 const Rectangle row{left, y, width, 48.0f};
 
@@ -362,10 +361,12 @@ namespace
                     eliminated ? muted : text
                 );
 
-                std::string status = eliminated ? "Eliminated" : "Alive";
+                std::string status = "Not in round";
+                if (character)
+                    status = eliminated ? "Eliminated" : "Alive";
 
-                if (game.getLeaderId() &&
-                    *game.getLeaderId() == player->getId())
+                if (game.lobby.getLeaderId() &&
+                    *game.lobby.getLeaderId() == player->getId())
                 {
                     status += "  /  Leader";
                 }
@@ -489,8 +490,8 @@ namespace
 void PlayingScene::renderHud(Rectangle bounds) const
 {
     const Game& game = session.getGame();
-    const Player* localPlayer = game.getLocalPlayer();
-    const bool spectating = localPlayer && localPlayer->isEliminated();
+    const RoundPlayer* localPlayer = game.world.getPlayer(game.lobby.getLocalPlayerId());
+    const bool spectating = localPlayer && localPlayer->eliminated;
 
     constexpr float horizontalPadding = 16.0f;
     const Rectangle content{
@@ -508,7 +509,7 @@ void PlayingScene::renderHud(Rectangle bounds) const
     );
 
     hud::drawAbilityCards(
-        game.getRoundRules(), content.x, rosterBottom + 10.0f, content.width
+        game.world.getRoundRules(), content.x, rosterBottom + 10.0f, content.width
     );
 
     const float bottom = content.y + content.height;

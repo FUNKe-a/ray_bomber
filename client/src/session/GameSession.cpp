@@ -108,17 +108,6 @@ bool GameSession::advanceConnection()
     return true;
 }
 
-namespace
-{
-    bool isLobbyEvent(const GameEvent& event)
-    {
-        return std::holds_alternative<LobbyJoined>(event) ||
-               std::holds_alternative<LobbyLeaderChanged>(event) ||
-               std::holds_alternative<PlayerJoined>(event) ||
-               std::holds_alternative<PlayerLeft>(event) ||
-               std::holds_alternative<PlayerReadyChanged>(event);
-    }
-}
 
 void GameSession::update()
 {
@@ -130,15 +119,12 @@ void GameSession::update()
     GameEvent event;
     while (client.receive(event))
     {
-        if (isLobbyEvent(event))
+        if (game.applyLobbyEvent(event))
         {
-            // Membership updates also matter during a round and on results.
-            game.handleEvent(event);
-
-            if (sessionPhase == SessionPhase::Joining && game.hasJoinedLobby())
+            if (sessionPhase == SessionPhase::Joining && game.lobby.hasJoinedLobby())
                 enter(SessionPhase::Joined);
 
-            if (sessionPhase == SessionPhase::Joined && !game.hasJoinedLobby())
+            if (sessionPhase == SessionPhase::Joined && !game.lobby.hasJoinedLobby())
             {
                 fail("You are no longer in the game.");
                 return;
@@ -183,7 +169,7 @@ void GameSession::placeBomb()
 
 void GameSession::requestGameStart()
 {
-    if (getState() == State::Joined && game.isLocalPlayerLeader())
+    if (getState() == State::Joined && game.lobby.isLocalPlayerLeader())
         client.requestGameStart();
 }
 
