@@ -211,37 +211,6 @@ LobbyScene::~LobbyScene() = default;
 
 std::optional<SceneTransition> LobbyScene::update()
 {
-    const auto state = session.getState();
-
-    if (state == GameSession::State::Failed)
-    {
-        std::string error = session.getError();
-        session.disconnect();
-
-        return SceneTransition{
-            SceneType::Menu,
-            std::move(error)
-        };
-    }
-
-    if (state == GameSession::State::Disconnected)
-    {
-        return SceneTransition{
-            SceneType::Menu,
-            "Disconnected from server."
-        };
-    }
-
-    if (state == GameSession::State::Playing)
-    {
-        return SceneTransition{SceneType::Playing, {}};
-    }
-
-    if (state == GameSession::State::Finished)
-    {
-        return SceneTransition{SceneType::Results, {}};
-    }
-
     controls->refresh(session);
 
     switch (controls->readAction())

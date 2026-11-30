@@ -72,30 +72,6 @@ std::optional<SceneTransition> ConnectingScene::update()
         return SceneTransition{SceneType::Menu, {}};
     }
 
-    const auto state = session.getState();
-
-    if (state == GameSession::State::Joined)
-    {
-        return SceneTransition{SceneType::Lobby, {}};
-    }
-
-    if (state == GameSession::State::Failed)
-    {
-        std::string error = session.getError();
-
-        if (error.empty())
-            error = "Unable to connect to the server.";
-
-        session.disconnect();
-
-        return SceneTransition{SceneType::Menu, std::move(error)};
-    }
-
-    if (state == GameSession::State::Disconnected)
-    {
-        return SceneTransition{SceneType::Menu, "Disconnected from server."};
-    }
-
     return std::nullopt;
 }
 
