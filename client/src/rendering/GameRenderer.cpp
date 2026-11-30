@@ -3,7 +3,6 @@
 #include "Game.hpp"
 #include "GameTypes.hpp"
 #include "Map.hpp"
-#include "Player.hpp"
 
 #include <raylib.h>
 
@@ -33,7 +32,7 @@ void GameRenderer::render(
     Rectangle viewport
 ) const
 {
-    const auto& map = game.getMap();
+    const auto& map = game.world.getMap();
 
     if (map.getWidth() <= 0 || map.getHeight() <= 0 ||
         viewport.width <= 0 || viewport.height <= 0)
@@ -130,33 +129,24 @@ void GameRenderer::drawMap(const Map& map) const
 
 void GameRenderer::drawPlayers(const Game& game) const
 {
-    const auto localPlayerId = game.getLocalPlayerId();
-
-    for (const auto& [playerId, player] : game.getPlayers())
+    for (const auto& [id, player] : game.world.getPlayers())
     {
-        if (!player.hasPosition() || player.isEliminated())
+        if (player.eliminated)
             continue;
 
-        const bool isLocalPlayer =
-            game.hasJoinedLobby() && playerId == localPlayerId;
+        const auto* member = game.lobby.getMember(id);
+        if (!member)
+            continue;
 
-        drawPlayer(player, isLocalPlayer);
+        const bool isLocal =
+            game.lobby.hasJoinedLobby() && id == game.lobby.getLocalPlayerId();
+
+        DrawRectangle(
+            player.x * TileSize + PlayerPadding,
+            player.y * TileSize + PlayerPadding,
+            TileSize - 2 * PlayerPadding,
+            TileSize - 2 * PlayerPadding,
+            toRaylibColor(member->getColor(), isLocal)
+        );
     }
-}
-
-void GameRenderer::drawPlayer(
-    const Player& player,
-    bool isLocalPlayer
-) const
-{
-    const int screenX = player.getX() * TileSize;
-    const int screenY = player.getY() * TileSize;
-
-    DrawRectangle(
-        screenX + PlayerPadding,
-        screenY + PlayerPadding,
-        TileSize - 2 * PlayerPadding,
-        TileSize - 2 * PlayerPadding,
-        toRaylibColor(player.getColor(), isLocalPlayer)
-    );
 }

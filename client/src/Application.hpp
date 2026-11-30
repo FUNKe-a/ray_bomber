@@ -4,6 +4,7 @@
 #include "GameFacade.hpp"
 #include "ConnectionSettings.hpp"
 #include "SceneFactory.hpp"
+#include "SceneTransition.hpp"
 
 #include <memory>
 
@@ -21,6 +22,10 @@ public:
     int run();
 
 private:
+    void showScene(SceneTransition transition);
+    bool syncSessionScene();
+
+    SceneType activeSceneType = SceneType::Menu;
     ConnectionSettings settings;
     GameSession session;
     GameFacade facade;

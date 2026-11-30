@@ -146,8 +146,6 @@ void MenuScene::requestConnect()
         *port,
         settings.value(SettingsField::PlayerName)
     );
-
-    pendingTransition = SceneTransition{SceneType::Connecting, {}};
 }
 
 Rectangle MenuScene::panelBounds() const

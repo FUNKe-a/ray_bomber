@@ -3,6 +3,7 @@
 #include "Client.hpp"
 #include "Game.hpp"
 #include "GameTypes.hpp"
+#include "RoundController.hpp"
 
 #include <chrono>
 #include <cstdint>
@@ -55,49 +56,28 @@ public:
 private:
     using Clock = std::chrono::steady_clock;
 
-    class SessionState;
-    class DisconnectedState;
-    class ConnectingState;
-    class JoiningState;
-    class JoinedState;
-    class PreparingMatchState;
-    class WaitingForMatchStartState;
-    class PlayingState;
-    class FinishedState;
-    class FailedState;
+    enum class SessionPhase
+    {
+        Disconnected,
+        Connecting,
+        Joining,
+        Joined,
+        Failed
+    };
 
-    template<class NextState>
-    void enter();
-
-    const SessionState* currentState;
-    Clock::time_point stateEnteredAt{};
-
+    void enter(SessionPhase next);
+    bool advanceConnection();
     void fail(std::string message);
-    std::optional<std::uint64_t> takeGameplayRequestId();
-
-    void sendMove(Direction direction);
-    void sendPlaceBomb();
-    void sendReturnToLobby();
 
     Client client;
     Game game;
+    RoundController round;
 
+    SessionPhase sessionPhase = SessionPhase::Disconnected;
+    Clock::time_point stateEnteredAt{};
     std::string localName;
     std::string errorMessage;
-    std::optional<std::uint64_t> preparingRoundId;
-    std::uint64_t nextRequestId = 1;
-    
+
     static constexpr std::chrono::seconds ConnectTimeout{10};
     static constexpr std::chrono::seconds JoinTimeout{10};
-
-    std::optional<RoundResult> roundResult;
-    std::optional<std::uint64_t> pendingReturnRequest;
-
-    std::string noticeMessage;
-
-    Clock::time_point returnRequestedAt{};
-
-    static constexpr std::chrono::seconds PreparationTimeout{20};
-    static constexpr std::chrono::seconds MatchStartTimeout{20};
-    static constexpr std::chrono::seconds LobbyResetTimeout{10};
 };

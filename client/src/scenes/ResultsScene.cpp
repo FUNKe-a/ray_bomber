@@ -112,7 +112,7 @@ struct ResultsScene::Controls
 
     void refresh(const GameSession& session)
     {
-        const bool leader = session.getGame().isLocalPlayerLeader();
+        const bool leader = session.getGame().lobby.isLocalPlayerLeader();
         const bool waiting = session.isWaitingForLobbyReset();
 
         returnToLobby.setEnabled(
@@ -146,39 +146,6 @@ Rectangle ResultsScene::panelBounds() const
 
 std::optional<SceneTransition> ResultsScene::update()
 {
-    const auto state = session.getState();
-
-    if (state == GameSession::State::Failed)
-    {
-        std::string error = session.getError();
-        session.disconnect();
-
-        return SceneTransition{
-            SceneType::Menu,
-            std::move(error)
-        };
-    }
-
-    if (state == GameSession::State::Disconnected)
-    {
-        return SceneTransition{
-            SceneType::Menu,
-            "Disconnected from server."
-        };
-    }
-
-    if (state == GameSession::State::Joined ||
-        state == GameSession::State::PreparingMatch ||
-        state == GameSession::State::WaitingForMatchStart)
-    {
-        return SceneTransition{SceneType::Lobby, {}};
-    }
-
-    if (state == GameSession::State::Playing)
-    {
-        return SceneTransition{SceneType::Playing, {}};
-    }
-
     if (IsKeyPressed(KEY_ESCAPE))
     {
         session.disconnect();
@@ -209,7 +176,7 @@ void ResultsScene::drawContent(Rectangle panel) const
     }
 
     const auto& game = session.getGame();
-    const bool isLeader = game.isLocalPlayerLeader();
+    const bool isLeader = game.lobby.isLocalPlayerLeader();
     const bool waiting = session.isWaitingForLobbyReset();
 
     const bool draw = result->outcome == RoundOutcome::Draw;
@@ -217,7 +184,7 @@ void ResultsScene::drawContent(Rectangle panel) const
     const bool localWinner =
         !draw &&
         result->winnerId &&
-        *result->winnerId == game.getLocalPlayerId();
+        *result->winnerId == game.lobby.getLocalPlayerId();
 
     const Color outcomeColor =
         draw ? Accent : localWinner ? Victory : Text;
