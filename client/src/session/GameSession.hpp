@@ -79,6 +79,12 @@ private:
     void sendPlaceBomb();
     void sendReturnToLobby();
 
+    // Can we drain incoming game events this frame? 
+    // - A TCP connection still in progress returns false. 
+    // - A connected client waiting for `LobbyJoined` returns true, 
+    //     because reading that event is how it finishes joining.
+    bool advanceConnection();
+
     Client client;
     Game game;
 

@@ -8,19 +8,6 @@ public:
     virtual ~SessionState() = default;
     virtual State id() const = 0;
 
-    // Called after the transport has been polled.
-    // Return true when the session can process received events.
-    virtual bool beginFrame(GameSession& session) const
-    {
-        if (!session.client.isConnected())
-        {
-            session.fail("Server closed the connection.");
-            return false;
-        }
-
-        return true;
-    }
-
     virtual void checkTimeout(GameSession&) const {}
 
     virtual void setReady(GameSession&, bool) const {}
@@ -34,33 +21,24 @@ class GameSession::DisconnectedState final : public SessionState
 {
 public:
     State id() const override { return State::Disconnected; }
-    bool beginFrame(GameSession&) const override { return false; }
 };
 
 class GameSession::FailedState final : public SessionState
 {
 public:
     State id() const override { return State::Failed; }
-    bool beginFrame(GameSession&) const override { return false; }
 };
 
 class GameSession::ConnectingState final : public SessionState
 {
 public:
     State id() const override { return State::Connecting; }
-    bool beginFrame(GameSession& session) const override;
 };
 
 class GameSession::JoiningState final : public SessionState
 {
 public:
     State id() const override { return State::Joining; }
-
-    void checkTimeout(GameSession& session) const override
-    {
-        if (Clock::now() - session.stateEnteredAt >= JoinTimeout)
-            session.fail("Timed out waiting for the server to accept the lobby join.");
-    }
 };
 
 class GameSession::JoinedState final : public SessionState
@@ -148,25 +126,3 @@ void GameSession::enter()
     stateEnteredAt = Clock::now();
 }
 
-inline bool GameSession::ConnectingState::beginFrame(GameSession& session) const
-{
-    if (!session.client.isConnected())
-    {
-        if (Clock::now() - session.stateEnteredAt >= ConnectTimeout)
-            session.fail("Connection timed out while connecting.");
-
-        return false;
-    }
-
-    session.client.startReceiving();
-    session.client.joinLobby(session.localName);
-
-    if (session.client.getConnectionState() == Client::ConnectionState::Failed)
-    {
-        session.fail(session.client.getError());
-        return false;
-    }
-
-    session.enter<JoiningState>();
-    return true;
-}

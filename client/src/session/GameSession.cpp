@@ -46,20 +46,57 @@ void GameSession::disconnect()
     noticeMessage.clear();
 }
 
+bool GameSession::advanceConnection()
+{
+    const auto state = getState();
+
+    if (state == State::Disconnected || state == State::Failed)
+        return false;
+
+    // Preserve the transport's specific error before checking isConnected().
+    if (client.getConnectionState() == Client::ConnectionState::Failed)
+    {
+        fail(client.getError());
+        return false;
+    }
+
+    if (state == State::Connecting)
+    {
+        if (!client.isConnected())
+        {
+            if (Clock::now() - stateEnteredAt >= ConnectTimeout)
+                fail("Connection timed out while connecting.");
+
+            return false;
+        }
+
+        client.startReceiving();
+        client.joinLobby(localName);
+
+        if (client.getConnectionState() == Client::ConnectionState::Failed)
+        {
+            fail(client.getError());
+            return false;
+        }
+
+        enter<JoiningState>();
+        return true;
+    }
+
+    if (!client.isConnected())
+    {
+        fail("Server closed the connection.");
+        return false;
+    }
+
+    return true;
+}
+
 void GameSession::update()
 {
     client.poll();
 
-    if (getState() == State::Disconnected || getState() == State::Failed)
-        return;
-
-    if (client.getConnectionState() == Client::ConnectionState::Failed)
-    {
-        fail(client.getError());
-        return;
-    }
-
-    if(!currentState->beginFrame(*this))
+    if (!advanceConnection())
         return;
 
     GameEvent event;
@@ -256,6 +293,13 @@ void GameSession::update()
             fail("You are no longer in the game.");
             return;
         }
+    }
+
+    if (getState() == State::Joining &&
+        Clock::now() - stateEnteredAt >= JoinTimeout)
+    {
+        fail("Timed out waiting for the server to accept the lobby join.");
+        return;
     }
 
     currentState->checkTimeout(*this);
