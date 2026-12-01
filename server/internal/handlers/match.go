@@ -238,6 +238,7 @@ func (mh *matchHandler) handleClientMatchReady(conn net.Conn, msg *protocol.Clie
 
 	mh.Match.Start()
 	lobby.Phase = gamelogic.PhasePlaying
+	lobby.AdvanceMapRotation()
 
 	envelope := &protocol.Envelope{
 		Payload: &protocol.Envelope_StartMatch{

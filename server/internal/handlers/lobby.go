@@ -145,8 +145,11 @@ func handleGameStartRequest(
 		}
 	}
 
+	match, err := lobby.StartMatch()
+	if err != nil {
+		return nil, err
+	}
 	lobby.Phase = gamelogic.PhasePreparing
-	match := lobby.StartMatch()
 
 	gameStart := &protocol.Envelope{
 		Payload: &protocol.Envelope_GameStart{
