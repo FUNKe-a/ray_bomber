@@ -34,6 +34,7 @@ type lobby struct {
 	Phase        MatchPhase
 	matchCounter uint64
 	joinOrder    []net.Conn
+	rotation     *mapRotation
 }
 
 var lobbyInstance *lobby
@@ -141,12 +142,36 @@ func (lob *lobby) updateLeader() {
 	}
 }
 
-func (lob *lobby) StartMatch() *Match {
-	lob.matchCounter++
+func (lob *lobby) LoadMapDirectory(dir string) error {
+	rotation, err := loadMapRotation(dir)
+	if err != nil {
+		return err
+	}
+	lob.rotation = rotation
+	return nil
+}
 
-	gameMap := mapRegistry.Get(MapName)
+func (lob *lobby) AdvanceMapRotation() {
+	if lob.rotation != nil {
+		lob.rotation.advance()
+	}
+}
+
+func (lob *lobby) StartMatch() (*Match, error) {
+	var builder MapBuilder
+	if lob.rotation != nil {
+		builder = lob.rotation.currentBuilder()
+	} else {
+		builder = &defaultMapBuilder{}
+	}
+
+	gameMap, err := NewMapDirector(builder).Construct()
+	if err != nil {
+		return nil, err
+	}
 
 	match := NewMatch(maps.Keys(lob.Members), gameMap)
+	lob.matchCounter++
 	match.id = lob.matchCounter
 
 	for conn, member := range lob.Members {
@@ -162,5 +187,5 @@ func (lob *lobby) StartMatch() *Match {
 		}
 	}
 
-	return match
+	return match, nil
 }

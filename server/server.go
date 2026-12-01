@@ -3,6 +3,7 @@ package main
 //go:generate go run scripts/protobuf.go
 
 import (
+	"flag"
 	"log/slog"
 	"net"
 	"os"
@@ -15,10 +16,18 @@ import (
 func main() {
 	setupLogLevel()
 
-	if name := os.Getenv("RAY_BOMBER_MAP"); name != "" {
-		gamelogic.MapName = name
+	mapDir := flag.String("map-dir", "", "directory containing numbered ASCII map files")
+	flag.Parse()
+
+	if *mapDir != "" {
+		if err := gamelogic.GetLobby().LoadMapDirectory(*mapDir); err != nil {
+			slog.Error("Failed to load map rotation", "directory", *mapDir, "err", err)
+			os.Exit(1)
+		}
+		slog.Info("Using map rotation", "directory", *mapDir)
+	} else {
+		slog.Info("Using default arena with random crates")
 	}
-	slog.Info("Map layout", "name", gamelogic.MapName)
 
 	ln, err := net.Listen("tcp", "127.0.0.1:6769")
 	if err != nil {
