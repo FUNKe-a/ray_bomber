@@ -65,10 +65,12 @@ target_link_libraries(ray_bomber
     ui
 )
 
-add_custom_command(
-  TARGET ray_bomber POST_BUILD
-  COMMAND ${CMAKE_COMMAND} -E copy_directory
+# Run even when only the artwork changed and the executable needs no relink.
+add_custom_target(copy_game_assets
+  COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different
     "${CMAKE_CURRENT_SOURCE_DIR}/../assets"
     "$<TARGET_FILE_DIR:ray_bomber>/assets"
   COMMENT "Copying game assets"
+  VERBATIM
 )
+add_dependencies(ray_bomber copy_game_assets)

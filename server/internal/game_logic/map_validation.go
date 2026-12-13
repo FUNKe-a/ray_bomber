@@ -29,7 +29,7 @@ func validateGameMap(m *GameMap) error {
 	}
 
 	if len(m.Spawns) != 4 {
-		return fmt.Errorf("got %d spawn points, want 4", len(m.Spawns))
+		return fmt.Errorf("got %d spawn points, want 4 (P)", len(m.Spawns))
 	}
 
 	var starts []int

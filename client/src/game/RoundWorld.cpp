@@ -21,20 +21,30 @@ void RoundWorld::apply(const WorldSnapshotReceived& event)
     if (event.serverTick < roundStartTick)
         return;
 
-    // Vienam tick serveris siunčia daugiausia vieną snapshot.
+    // Board and player stats share one snapshot per tick.
     if (lastBoardTick && event.serverTick <= *lastBoardTick)
         return;
 
-    // Raundo metu arenos matmenys nesikeičia.
+    // The arena size is fixed for the round.
     if (event.board.width != static_cast<std::uint32_t>(map.getWidth()) ||
         event.board.height != static_cast<std::uint32_t>(map.getHeight()))
         return;
 
     auto nextMap = Map::fromBoard(event.board);
-    if (!nextMap)
+    if (!nextMap || event.playerStats.size() != players.size())
         return;
 
+    for (const auto& [id, stats] : event.playerStats)
+    {
+        if (!players.contains(id) || stats.lives > roundRules.startingLives ||
+            stats.bombCapacity == 0 ||
+            stats.blastRange == 0 || stats.movementIntervalTicks == 0)
+            return;
+    }
+
     map.swap(*nextMap);
+    for (const auto& [id, stats] : event.playerStats)
+        players.at(id).stats = stats;
 
     lastBoardTick = event.serverTick;
     serverTick = std::max(serverTick, event.serverTick);
@@ -74,8 +84,7 @@ void RoundWorld::apply(const PlayerMoved& event)
     if (tickIt != lastMovementTicks.end() && event.serverTick < tickIt->second)
         return;
 
-    // Įrašome tick prieš keičiant poziciją:
-    // naujo įrašo sukūrimas gali pareikalauti atminties.
+    // Store the tick first because inserting a new entry can allocate.
     lastMovementTicks.insert_or_assign(event.id, event.serverTick);
     playerIt->second.x = event.x;
     playerIt->second.y = event.y;
@@ -93,6 +102,7 @@ void RoundWorld::apply(const PlayerEliminatedReceived& event)
         return;
 
     it->second.eliminated = true;
+    it->second.stats.lives = 0;
 
     serverTick = std::max(serverTick, event.serverTick);
 
@@ -115,12 +125,18 @@ bool RoundWorld::prepareRound(const MatchSetupReceived& setup, const Lobby& lobb
 
     for (const auto tile : nextMap->getCells())
     {
-        if (tile == Tile::Bomb || tile == Tile::Explosion)
+        if (tile != Tile::Floor && tile != Tile::Wall && tile != Tile::Crate)
             return false;
     }
 
     Players nextPlayers;
     std::unordered_set<std::size_t> occupiedCells;
+    const PlayerStats initialStats{
+        setup.rules.startingLives,
+        setup.rules.bombCapacity,
+        setup.rules.blastRange,
+        setup.rules.movementIntervalTicks
+    };
 
     for (const auto& spawn : setup.spawns)
     {
@@ -139,7 +155,7 @@ bool RoundWorld::prepareRound(const MatchSetupReceived& setup, const Lobby& lobb
         if (!occupiedCells.insert(cell).second)
             return false;
 
-        if (!nextPlayers.emplace(spawn.id, RoundPlayer{spawn.x, spawn.y}).second)
+        if (!nextPlayers.emplace(spawn.id, RoundPlayer{spawn.x, spawn.y, initialStats}).second)
             return false;
     }
 

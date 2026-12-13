@@ -16,6 +16,7 @@ struct RoundPlayer
 {
     int x;
     int y;
+    PlayerStats stats;
     bool eliminated = false;
 };
 

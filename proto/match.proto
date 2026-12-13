@@ -17,6 +17,13 @@ enum Terrain {
   TERRAIN_CRATE = 3;
   TERRAIN_BOMB = 4;
   TERRAIN_EXPLOSION = 5;
+  TERRAIN_BONUS_BOMB = 6;
+  TERRAIN_BONUS_RANGE = 7;
+  TERRAIN_BONUS_SPEED = 8;
+  TERRAIN_BONUS_LIFE = 9;
+  TERRAIN_PENALTY_BOMB = 10;
+  TERRAIN_PENALTY_RANGE = 11;
+  TERRAIN_PENALTY_SPEED = 12;
 }
 
 message Board {
@@ -33,6 +40,7 @@ message RoundRules {
   uint32 blast_duration_ticks = 4;
   uint32 blast_range = 5;
   uint32 movement_interval_ticks = 6;
+  uint32 starting_lives = 7; // Players start at full health. Also the life cap.
 }
 
 message PlayerSpawnInfo {
@@ -83,10 +91,18 @@ message PlaceBombRequest {
   uint64 request_id = 2;
 }
 
+message PlayerStats {
+  uint32 lives = 1;
+  uint32 bomb_capacity = 2;
+  uint32 blast_range = 3;
+  uint32 movement_interval_ticks = 4;
+}
+
 message WorldSnapshot {
   uint64 round_id = 1;
   uint64 server_tick = 2;
   Board board = 3;
+  map<uint32, PlayerStats> player_stats = 4;
 }
 
 enum RejectionReason {

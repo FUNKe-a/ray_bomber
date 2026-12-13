@@ -39,6 +39,13 @@ std::optional<Map> Map::fromBoard(const BoardData& board)
             case Tile::Crate:
             case Tile::Bomb:
             case Tile::Explosion:
+            case Tile::BombBonus:
+            case Tile::RangeBonus:
+            case Tile::SpeedBonus:
+            case Tile::LifeBonus:
+            case Tile::BombPenalty:
+            case Tile::RangePenalty:
+            case Tile::SpeedPenalty:
                 break;
 
             default:
@@ -64,7 +71,11 @@ bool Map::contains(int x, int y) const
 
 bool Map::isWalkable(int x, int y) const
 {
-    return contains(x, y) && getTile(x, y) == Tile::Floor;
+    if (!contains(x, y))
+        return false;
+
+    const auto tile = getTile(x, y);
+    return tile != Tile::Wall && tile != Tile::Crate && tile != Tile::Bomb;
 }
 
 Tile Map::getTile(int x, int y) const

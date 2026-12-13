@@ -8,7 +8,18 @@ import (
 	"github.com/FUNKe-a/ray_bomber/server/internal/gen/protocol"
 )
 
-type fileLayout [mapWidth * mapHeight]byte
+type fileLayout [mapWidth * mapHeight]rune
+
+var crateContents = map[rune]protocol.Terrain{
+	'C': protocol.Terrain_TERRAIN_UNSPECIFIED,
+	'B': protocol.Terrain_TERRAIN_BONUS_BOMB,
+	'b': protocol.Terrain_TERRAIN_PENALTY_BOMB,
+	'R': protocol.Terrain_TERRAIN_BONUS_RANGE,
+	'r': protocol.Terrain_TERRAIN_PENALTY_RANGE,
+	'S': protocol.Terrain_TERRAIN_BONUS_SPEED,
+	's': protocol.Terrain_TERRAIN_PENALTY_SPEED,
+	'+': protocol.Terrain_TERRAIN_BONUS_LIFE,
+}
 
 func readFileLayout(path string) (*fileLayout, error) {
 	file, err := os.Open(path)
@@ -35,14 +46,13 @@ func readFileLayout(path string) (*fileLayout, error) {
 				return nil, fmt.Errorf("row %d: more than %d tiles", row+1, mapWidth)
 			}
 
-			switch symbol {
-			case '#', '.', 'C', 'S':
-				layout[row*mapWidth+col] = byte(symbol)
-			default:
+			_, crate := crateContents[symbol]
+			if !crate && symbol != '#' && symbol != '.' && symbol != 'P' {
 				return nil, fmt.Errorf(
 					"row %d, column %d: unknown tile %q", row+1, col+1, symbol,
 				)
 			}
+			layout[row*mapWidth+col] = symbol
 			col++
 		}
 
@@ -72,7 +82,7 @@ func (b *fileMapBuilder) Reset() {
 
 func (b *fileMapBuilder) BuildSpawns() {
 	for i, symbol := range b.layout {
-		if symbol == 'S' {
+		if symbol == 'P' {
 			b.result.Spawns = append(b.result.Spawns, &protocol.Cell{
 				X: int32(i % mapWidth),
 				Y: int32(i / mapWidth),
@@ -82,19 +92,29 @@ func (b *fileMapBuilder) BuildSpawns() {
 }
 
 func (b *fileMapBuilder) BuildWalls() {
-	b.placeTerrain('#', protocol.Terrain_TERRAIN_WALL)
+	for i, symbol := range b.layout {
+		if symbol == '#' {
+			b.result.Board.Cells[i] = protocol.Terrain_TERRAIN_WALL
+		}
+	}
 }
 
 func (b *fileMapBuilder) BuildCrates() {
-	b.placeTerrain('C', protocol.Terrain_TERRAIN_CRATE)
-}
+	bonuses := make(FixedBonuses)
+	for i, symbol := range b.layout {
+		bonus, crate := crateContents[symbol]
+		if !crate {
+			continue
+		}
 
-func (b *fileMapBuilder) placeTerrain(symbol byte, terrain protocol.Terrain) {
-	for i, tile := range b.layout {
-		if tile == symbol {
-			b.result.Board.Cells[i] = terrain
+		// All crates look identical to clients until destroyed.
+		b.result.Board.Cells[i] = protocol.Terrain_TERRAIN_CRATE
+		if bonus != protocol.Terrain_TERRAIN_UNSPECIFIED {
+			position := Position{X: int32(i % mapWidth), Y: int32(i / mapWidth)}
+			bonuses[position] = bonus
 		}
 	}
+	b.result.Bonuses = bonuses
 }
 
 func (b *fileMapBuilder) GetMap() *GameMap {

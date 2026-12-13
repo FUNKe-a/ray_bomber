@@ -18,9 +18,10 @@ type MatchPlayer struct {
 
 	abilities PlayerAbilities
 
-	MatchReady         bool
-	Eliminated         bool
-	pendingElimination bool
+	MatchReady bool
+	Eliminated bool
+	lives      uint32
+	hitBlasts  map[uint64]bool
 
 	activeBombs   uint32
 	lastRequestID uint64
@@ -46,13 +47,16 @@ type Match struct {
 	started    bool
 	serverTick uint64
 
-	bombs      map[uint64]*Bomb
-	bombAt     map[Position]uint64
-	blasts     map[Position]uint64
-	nextBombID uint64
+	bombs         map[uint64]*Bomb
+	bombAt        map[Position]uint64
+	blasts        map[Position]uint64
+	bonuses       map[Position]protocol.Terrain
+	bonusStrategy BonusStrategy
+	nextBombID    uint64
 
 	explosionStrategy  ExplosionStrategy
 	lastSnapshot       []protocol.Terrain
+	statsChanged       bool
 	pendingDisconnects []*protocol.PlayerEliminated
 }
 
@@ -63,6 +67,11 @@ func (m *Match) GetId() uint64 {
 func (m *Match) GetBoard() *protocol.Board {
 	board := proto.Clone(m.board).(*protocol.Board)
 	width := int(board.GetWidth())
+
+	for position, bonus := range m.bonuses {
+		index := int(position.Y)*width + int(position.X)
+		board.Cells[index] = bonus
+	}
 
 	for position := range m.bombAt {
 		index := int(position.Y)*width + int(position.X)
@@ -143,12 +152,15 @@ func NewMatch(lobbyMembers iter.Seq[net.Conn], gameMap *GameMap) *Match {
 			BlastDurationTicks:    10,
 			BlastRange:            2,
 			MovementIntervalTicks: 3,
+			StartingLives:         3,
 		},
 
-		bombs:      make(map[uint64]*Bomb),
-		bombAt:     make(map[Position]uint64),
-		blasts:     make(map[Position]uint64),
-		nextBombID: 1,
+		bombs:         make(map[uint64]*Bomb),
+		bombAt:        make(map[Position]uint64),
+		blasts:        make(map[Position]uint64),
+		bonuses:       make(map[Position]protocol.Terrain),
+		bonusStrategy: gameMap.Bonuses,
+		nextBombID:    1,
 
 		explosionStrategy: CrossBlastStrategy{},
 	}
@@ -159,6 +171,8 @@ func NewMatch(lobbyMembers iter.Seq[net.Conn], gameMap *GameMap) *Match {
 		spawn := spawnPoints[i]
 
 		matchInstance.Players[conn] = &MatchPlayer{
+			lives:     matchInstance.rules.GetStartingLives(),
+			hitBlasts: make(map[uint64]bool),
 			spawn: &protocol.Cell{
 				X: spawn.GetX(),
 				Y: spawn.GetY(),
@@ -202,6 +216,10 @@ func (m *Match) MovePlayer(
 			protocol.RejectionReason_REJECTION_INVALID_REQUEST
 	}
 
+	if player.Eliminated || player.lives == 0 {
+		return nil, protocol.RejectionReason_REJECTION_PLAYER_ELIMINATED
+	}
+
 	if m.serverTick < player.nextMoveTick {
 		return nil,
 			protocol.RejectionReason_REJECTION_MOVE_COOLDOWN
@@ -233,10 +251,15 @@ func (m *Match) MovePlayer(
 			protocol.RejectionReason_REJECTION_TILE_BLOCKED
 	}
 
-	player.position = position
-	if m.IsBlastActive(position) {
-		player.pendingElimination = true
+	for _, other := range m.Players {
+		if !other.Eliminated && other.position == position {
+			return nil, protocol.RejectionReason_REJECTION_TILE_BLOCKED
+		}
 	}
+
+	player.position = position
+	m.collectBonus(player)
+	m.applyBlastDamage(player)
 
 	player.nextMoveTick =
 		m.serverTick + uint64(player.abilities.GetMovementIntervalTicks())
@@ -272,7 +295,7 @@ func (m *Match) ValidateAction(
 	// A rejected gameplay attempt also consumes its request ID.
 	player.lastRequestID = requestID
 
-	if player.Eliminated || player.pendingElimination {
+	if player.Eliminated || player.lives == 0 {
 		return protocol.RejectionReason_REJECTION_PLAYER_ELIMINATED
 	}
 

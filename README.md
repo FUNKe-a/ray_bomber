@@ -2,6 +2,43 @@
 
 A multiplayer bomberman remake.
 
+## Lives and bonuses
+
+Each round starts with three lives per player. A blast costs one life, even if
+the player stays in it or crosses several cells of the same chain reaction.
+Players who lose their last life spectate the rest of the round.
+
+On the default randomly generated map, each destroyed crate has a 40% chance
+to reveal a pickup. All seven types are equally likely. On maps loaded with
+`-map-dir`, the file specifies the exact contents of every crate. Walking onto
+a pickup after the blast clears consumes it. Lowercase map symbols denote penalties.
+
+| Tile | Effect for the rest of the round |
+|---|---|
+| B / b | Increase / decrease the simultaneous bomb limit by one (minimum one) |
+| R / r | Increase / decrease blast range by one tile (minimum one) |
+| S / s | Speed up / slow down by removing / adding one tick between steps (minimum one tick) |
+| + | Restore one life up to three. At full health the pickup is still consumed. |
+
+Bomb limit and range changes apply to future placements. Active bombs keep
+their original range and fuse.
+
+The server stacks ability upgrades with the Decorator pattern. It tracks lives
+separately because damage can also reduce them. World snapshots carry each
+player's current stats and the visible bonus tiles.
+
+## Game artwork
+
+`client/assets/Tiles.png` contains one horizontal row of 12 sprites in the
+order of the client's `Tile` enum. Use a 192 × 16 px PNG with 16 × 16 px
+sprites. The client draws each sprite at 48 × 48 px using nearest-neighbor
+sampling.
+
+`client/assets/Player.png` is a 16 × 16 px grayscale sprite with transparency.
+The renderer multiplies it by each player's lobby color and draws it over
+the tile at the same 3× scale. Rebuild the client after editing either PNG
+to copy it beside the executable.
+
 ## Build requirements
 
 * Go 1.26
@@ -67,7 +104,36 @@ go generate
 go run server.go
 ```
 
+### Custom maps
+
+Run `go run server.go -map-dir ./maps` from `server` to rotate through numbered
+text files such as `1.txt`, `2.txt` and `3.txt` in numeric order. Each map has
+19 columns and 13 rows. Spaces and tabs between tiles are optional.
+
+| Symbol | Tile |
+|---|---|
+| `#` | Wall |
+| `.` | Floor |
+| `P` | Player spawn (exactly four per map) |
+| `C` | Empty crate |
+| `B`, `R`, `S`, `+` | Crate with a bomb capacity, range, speed or life bonus, respectively |
+| `b`, `r`, `s` | Crate with a bomb capacity, range or speed penalty, respectively |
+
+Use `P` for every spawn in older maps. `S` always means a speed bonus.
+All crates look identical until destroyed.
+
 ## Development
+
+After changing the protocol, regenerate the server code and rebuild the client
+together. Run the server tests from `server` with `go generate` and `go test ./...`.
+
+Run the client tests from `client` on Windows with
+
+```powershell
+cmake --preset windows-vcpkg -DBUILD_TESTING=ON
+cmake --build --preset debug
+ctest --test-dir build/vscode -C Debug --output-on-failure
+```
 
 ### Windows
 

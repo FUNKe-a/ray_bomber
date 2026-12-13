@@ -12,8 +12,9 @@ const (
 )
 
 type GameMap struct {
-	Board  *protocol.Board
-	Spawns []*protocol.Cell
+	Board   *protocol.Board
+	Spawns  []*protocol.Cell
+	Bonuses BonusStrategy
 }
 
 type MapBuilder interface {
@@ -52,6 +53,7 @@ func newFloorMap() *GameMap {
 	}
 
 	return &GameMap{
+		Bonuses: RandomBonuses{},
 		Board: &protocol.Board{
 			Width:  mapWidth,
 			Height: mapHeight,
