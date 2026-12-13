@@ -11,7 +11,14 @@ enum class Tile
     Wall,
     Crate,
     Bomb,
-    Explosion
+    Explosion,
+    BombBonus,
+    RangeBonus,
+    SpeedBonus,
+    LifeBonus,
+    BombPenalty,
+    RangePenalty,
+    SpeedPenalty
 };
 
 enum class Direction {
@@ -81,6 +88,14 @@ struct BoardData
 };
 
 
+struct PlayerStats
+{
+    std::uint32_t lives = 0;
+    std::uint32_t bombCapacity = 0;
+    std::uint32_t blastRange = 0;
+    std::uint32_t movementIntervalTicks = 0;
+};
+
 struct RoundRules
 {
     std::uint32_t tickRateHz = 0;
@@ -89,6 +104,7 @@ struct RoundRules
     std::uint32_t blastDurationTicks = 0;
     std::uint32_t blastRange = 0;
     std::uint32_t movementIntervalTicks = 0;
+    std::uint32_t startingLives = 0;
 
     bool isValid() const
     {
@@ -97,6 +113,7 @@ struct RoundRules
                bombFuseTicks > 0 &&
                blastDurationTicks > 0 &&
                blastRange > 0 &&
-               movementIntervalTicks > 0;
+               movementIntervalTicks > 0 &&
+               startingLives > 0;
     }
 };

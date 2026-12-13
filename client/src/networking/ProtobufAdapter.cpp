@@ -37,6 +37,13 @@ namespace {
             case match::TERRAIN_CRATE:     return Tile::Crate;
             case match::TERRAIN_BOMB:      return Tile::Bomb;
             case match::TERRAIN_EXPLOSION: return Tile::Explosion;
+            case match::TERRAIN_BONUS_BOMB:  return Tile::BombBonus;
+            case match::TERRAIN_BONUS_RANGE: return Tile::RangeBonus;
+            case match::TERRAIN_BONUS_SPEED: return Tile::SpeedBonus;
+            case match::TERRAIN_BONUS_LIFE:  return Tile::LifeBonus;
+            case match::TERRAIN_PENALTY_BOMB:  return Tile::BombPenalty;
+            case match::TERRAIN_PENALTY_RANGE: return Tile::RangePenalty;
+            case match::TERRAIN_PENALTY_SPEED: return Tile::SpeedPenalty;
 
             default:
                 return std::nullopt;
@@ -290,7 +297,8 @@ std::optional<GameEvent> ProtobufAdapter::decode(
                 rules.bomb_fuse_ticks(),
                 rules.blast_duration_ticks(),
                 rules.blast_range(),
-                rules.movement_interval_ticks()
+                rules.movement_interval_ticks(),
+                rules.starting_lives()
             };
 
             setup.spawns.reserve(source.spawns_size());
@@ -327,9 +335,21 @@ std::optional<GameEvent> ProtobufAdapter::decode(
             if (!board)
                 return std::nullopt;
 
-            return GameEvent{
-                WorldSnapshotReceived{source.round_id(), source.server_tick(), std::move(*board)}
+            WorldSnapshotReceived snapshot{
+                source.round_id(), source.server_tick(), std::move(*board), {}
             };
+
+            for (const auto& [id, stats] : source.player_stats())
+            {
+                snapshot.playerStats.emplace(id, PlayerStats{
+                    stats.lives(),
+                    stats.bomb_capacity(),
+                    stats.blast_range(),
+                    stats.movement_interval_ticks()
+                });
+            }
+
+            return GameEvent{std::move(snapshot)};
         }
 
         case Envelope::kPlayerEliminated:

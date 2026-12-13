@@ -52,71 +52,71 @@ func (d *PlayerAbilitiesDecorator) GetMovementIntervalTicks() uint32 {
 	return d.abilities.GetMovementIntervalTicks()
 }
 
+// Clamp each pickup before applying the next one. A penalty at the minimum
+// must not cancel a later upgrade.
+func adjustedAbility(value uint32, delta int32) uint32 {
+	return uint32(max(1, int64(value)+int64(delta)))
+}
+
 type BombCapacityDecorator struct {
 	PlayerAbilitiesDecorator
-	bonus uint32
+	delta int32
 }
 
 func NewBombCapacityDecorator(
 	abilities PlayerAbilities,
-	bonus uint32,
+	delta int32,
 ) *BombCapacityDecorator {
 	return &BombCapacityDecorator{
 		PlayerAbilitiesDecorator: PlayerAbilitiesDecorator{
 			abilities: abilities,
 		},
-		bonus: bonus,
+		delta: delta,
 	}
 }
 
 func (d *BombCapacityDecorator) GetBombCapacity() uint32 {
-	return d.abilities.GetBombCapacity() + d.bonus
+	return adjustedAbility(d.abilities.GetBombCapacity(), d.delta)
 }
 
 type BlastRangeDecorator struct {
 	PlayerAbilitiesDecorator
-	bonus uint32
+	delta int32
 }
 
 func NewBlastRangeDecorator(
 	abilities PlayerAbilities,
-	bonus uint32,
+	delta int32,
 ) *BlastRangeDecorator {
 	return &BlastRangeDecorator{
 		PlayerAbilitiesDecorator: PlayerAbilitiesDecorator{
 			abilities: abilities,
 		},
-		bonus: bonus,
+		delta: delta,
 	}
 }
 
 func (d *BlastRangeDecorator) GetBlastRange() uint32 {
-	return d.abilities.GetBlastRange() + d.bonus
+	return adjustedAbility(d.abilities.GetBlastRange(), d.delta)
 }
 
-type FasterMovementDecorator struct {
+type MovementIntervalDecorator struct {
 	PlayerAbilitiesDecorator
-	reduction uint32
+	delta int32
 }
 
-func NewFasterMovementDecorator(
+func NewMovementIntervalDecorator(
 	abilities PlayerAbilities,
-	reduction uint32,
-) *FasterMovementDecorator {
-	return &FasterMovementDecorator{
+	delta int32,
+) *MovementIntervalDecorator {
+	return &MovementIntervalDecorator{
 		PlayerAbilitiesDecorator: PlayerAbilitiesDecorator{
 			abilities: abilities,
 		},
-		reduction: reduction,
+		delta: delta,
 	}
 }
 
-func (d *FasterMovementDecorator) GetMovementIntervalTicks() uint32 {
-	interval := d.abilities.GetMovementIntervalTicks()
-
-	if d.reduction >= interval {
-		return 1
-	}
-
-	return interval - d.reduction
+func (d *MovementIntervalDecorator) GetMovementIntervalTicks() uint32 {
+	return adjustedAbility(d.abilities.GetMovementIntervalTicks(), d.delta)
 }

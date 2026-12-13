@@ -10,8 +10,9 @@
 
 namespace
 {
-    constexpr int ScreenWidth = 1040;
-    constexpr int ScreenHeight = 656;
+    // Leave a 19 x 13 tile arena beside the HUD at 3x pixel scale.
+    constexpr int ScreenWidth = 19 * 48 + 272 + 16 * 3;
+    constexpr int ScreenHeight = 13 * 48 + 16 * 2;
     constexpr int TargetFramesPerSecond = 60;
 }
 
@@ -98,7 +99,8 @@ int Application::run()
     SetTraceLogLevel(LOG_DEBUG);
     InitWindow(ScreenWidth, ScreenHeight, "Ray Bomber");
     
-    const std::string fontPath = std::string(GetApplicationDirectory()) + "assets/fonts/ui.ttf";
+    const std::string assets = std::string(GetApplicationDirectory()) + "assets/";
+    const std::string fontPath = assets + "fonts/ui.ttf";
     if (!UI::loadFont(fontPath.c_str()))
     {
         TraceLog(LOG_ERROR, "Could not load UI font: %s", fontPath.c_str());
@@ -106,6 +108,16 @@ int Application::run()
         return 1;
     }
     
+    const std::string tilePath = assets + "Tiles.png";
+    const std::string playerPath = assets + "Player.png";
+    if (!facade.loadTextures(tilePath.c_str(), playerPath.c_str()))
+    {
+        TraceLog(LOG_ERROR, "Could not load game textures from %s", assets.c_str());
+        UI::unloadFont();
+        CloseWindow();
+        return 1;
+    }
+
     SetTargetFPS(TargetFramesPerSecond);
 
     showScene({SceneType::Menu, {}});
@@ -141,6 +153,7 @@ int Application::run()
     scene.reset();
     session.disconnect();
 
+    facade.unloadTextures();
     UI::unloadFont();
     CloseWindow();
 

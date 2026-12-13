@@ -13,5 +13,6 @@ target_sources(rendering
 target_link_libraries(rendering
   PRIVATE
     game_logic
+  PUBLIC
     raylib
 )

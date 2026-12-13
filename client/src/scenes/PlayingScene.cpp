@@ -320,7 +320,9 @@ namespace
 
                 std::string status = "Not in round";
                 if (character)
-                    status = eliminated ? "Eliminated" : "Alive";
+                    status = eliminated ? "Eliminated" :
+                        "Lives " + std::to_string(character->stats.lives) + "/" +
+                        std::to_string(game.world.getRoundRules().startingLives);
 
                 if (game.lobby.getLeaderId() &&
                     *game.lobby.getLeaderId() == player->getId())
@@ -342,46 +344,35 @@ namespace
             return y;
         }
 
-        void drawAbilityCards(const RoundRules& rules, float left, float y, float width)
+        void drawAbilityCards(const PlayerStats& stats, std::uint32_t tickRate,
+                              float left, float y, float width)
         {
-            UI::drawText("ROUND RULES", left, y, 14.0f, muted);
+            UI::drawText("YOUR STATS", left, y, 14.0f, muted);
             y += 24.0f;
 
-            const float gap = 10.0f;
-            const float statWidth = (width - gap) / 2.0f;
+            const float gap = 6.0f;
+            const float statWidth = (width - 2.0f * gap) / 3.0f;
 
-            const auto drawStat = [&](Rectangle rectangle, const char* label, std::uint32_t value)
+            const auto drawStat = [&](int column, const char* label, std::string_view value, Color color)
             {
+                const Rectangle rectangle{left + column * (statWidth + gap), y, statWidth, 66.0f};
                 DrawRectangleRounded(rectangle, 0.15f, 8, card);
 
-                UI::drawText(
-                    std::to_string(value),
-                    rectangle.x + 12.0f,
-                    rectangle.y + 7.0f,
-                    28.0f,
-                    accent
+                UI::drawCenteredText(
+                    Rectangle{rectangle.x, y + 4.0f, statWidth, 34.0f},
+                    value, 24, accent
                 );
 
-                UI::drawText(
-                    label,
-                    rectangle.x + 12.0f,
-                    rectangle.y + 42.0f,
-                    13.0f,
-                    muted
+                UI::drawCenteredText(
+                    Rectangle{rectangle.x, y + 38.0f, statWidth, 22.0f},
+                    label, 13, color
                 );
             };
 
-            drawStat(
-                Rectangle{left, y, statWidth, 66.0f},
-                "Bomb limit",
-                rules.bombCapacity
-            );
-
-            drawStat(
-                Rectangle{left + statWidth + gap, y, statWidth, 66.0f},
-                "Blast range",
-                rules.blastRange
-            );
+            const double speed = static_cast<double>(tickRate) / stats.movementIntervalTicks;
+            drawStat(0, "Bombs", std::to_string(stats.bombCapacity), SKYBLUE);
+            drawStat(1, "Range", std::to_string(stats.blastRange), GOLD);
+            drawStat(2, "Steps/s", TextFormat("%.1f", speed), LIME);
         }
 
         void drawControlHints(float left, float controlsY, float width, bool spectating)
@@ -465,9 +456,13 @@ void PlayingScene::renderHud(Rectangle bounds) const
         game, content.x, content.y + 130.0f, content.width
     );
 
-    hud::drawAbilityCards(
-        game.world.getRoundRules(), content.x, rosterBottom + 10.0f, content.width
-    );
+    if (localPlayer)
+    {
+        hud::drawAbilityCards(
+            localPlayer->stats, game.world.getRoundRules().tickRateHz,
+            content.x, rosterBottom + 10.0f, content.width
+        );
+    }
 
     const float bottom = content.y + content.height;
 

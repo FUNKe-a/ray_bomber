@@ -1,15 +1,21 @@
 #pragma once
 
 #include "GameplayInput.hpp"
-#include "GameRenderer.hpp"
+
+#include <memory>
 
 class GameSession;
+class GameRenderer;
 struct Rectangle;
 
 class GameFacade
 {
 public:
     explicit GameFacade(GameSession& session);
+    ~GameFacade();
+
+    bool loadTextures(const char* tilePath, const char* playerPath);
+    void unloadTextures();
 
     void update();
     void handleGameplayInput() const;
@@ -18,5 +24,5 @@ public:
 private:
     GameSession& session;
     GameplayInput input;
-    GameRenderer renderer;
+    std::unique_ptr<GameRenderer> renderer;
 };

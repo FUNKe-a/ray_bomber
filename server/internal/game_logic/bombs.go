@@ -28,7 +28,7 @@ func (m *Match) PlaceBomb(
 			protocol.RejectionReason_REJECTION_INVALID_REQUEST
 	}
 
-	if player.Eliminated || player.pendingElimination {
+	if player.Eliminated || player.lives == 0 {
 		return 0,
 			protocol.RejectionReason_REJECTION_PLAYER_ELIMINATED
 	}
@@ -99,6 +99,14 @@ func (m *Match) BeginTick() {
 	for position, expiresAt := range m.blasts {
 		if expiresAt <= m.serverTick {
 			delete(m.blasts, position)
+		}
+	}
+
+	for _, player := range m.Players {
+		delete(player.hitBlasts, m.serverTick)
+		// A player can already be standing on a newly revealed bonus.
+		if !player.Eliminated {
+			m.collectBonus(player)
 		}
 	}
 }
@@ -179,6 +187,9 @@ func (m *Match) ResolveBombs() {
 			protocol.Terrain_TERRAIN_CRATE {
 			m.board.Cells[index] =
 				protocol.Terrain_TERRAIN_FLOOR
+			if bonus := m.bonusStrategy.BonusAt(position); bonus != protocol.Terrain_TERRAIN_UNSPECIFIED {
+				m.bonuses[position] = bonus
+			}
 		}
 
 		// Overlapping blasts keep the latest expiration.
@@ -189,19 +200,31 @@ func (m *Match) ResolveBombs() {
 }
 
 // Called once after a simulation tick.
-// Returns nil when the visible board has not changed.
+// Entering an existing blast changes lives without changing the board.
 func (m *Match) TakeWorldSnapshot() *protocol.WorldSnapshot {
 	board := m.GetBoard()
 
-	if slices.Equal(board.Cells, m.lastSnapshot) {
+	if !m.statsChanged && slices.Equal(board.Cells, m.lastSnapshot) {
 		return nil
 	}
 
 	m.lastSnapshot = slices.Clone(board.Cells)
+	m.statsChanged = false
+
+	stats := make(map[uint32]*protocol.PlayerStats, len(m.Players))
+	for _, player := range m.Players {
+		stats[player.ID] = &protocol.PlayerStats{
+			Lives:                 player.lives,
+			BombCapacity:          player.abilities.GetBombCapacity(),
+			BlastRange:            player.abilities.GetBlastRange(),
+			MovementIntervalTicks: player.abilities.GetMovementIntervalTicks(),
+		}
+	}
 
 	return &protocol.WorldSnapshot{
-		RoundId:    m.id,
-		ServerTick: m.serverTick,
-		Board:      board,
+		RoundId:     m.id,
+		ServerTick:  m.serverTick,
+		Board:       board,
+		PlayerStats: stats,
 	}
 }

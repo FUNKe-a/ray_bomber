@@ -4,12 +4,29 @@
 #include "GameTypes.hpp"
 #include "Map.hpp"
 
-#include <raylib.h>
-
 #include <algorithm>
+#include <cmath>
 
 namespace
 {
+    Texture2D loadPixelTexture(const char* path, int width, int height)
+    {
+        const Texture2D texture = LoadTexture(path);
+        if (!IsTextureValid(texture))
+            return {};
+
+        if (texture.width != width || texture.height != height)
+        {
+            TraceLog(LOG_ERROR, "Expected %dx%d for %s, got %dx%d",
+                     width, height, path, texture.width, texture.height);
+            UnloadTexture(texture);
+            return {};
+        }
+
+        SetTextureFilter(texture, TEXTURE_FILTER_POINT);
+        return texture;
+    }
+
     Color toRaylibColor(PlayerColor color, bool isLocalPlayer)
     {
         switch (color)
@@ -27,6 +44,41 @@ namespace
     }
 }
 
+GameRenderer::~GameRenderer()
+{
+    unloadTextures();
+}
+
+bool GameRenderer::loadTextures(const char* tilePath, const char* playerPath)
+{
+    constexpr int tileCount = static_cast<int>(Tile::SpeedPenalty) + 1;
+    const auto strip = loadPixelTexture(tilePath, tileCount * SpriteSize, SpriteSize);
+    if (!IsTextureValid(strip))
+        return false;
+
+    const auto sprite = loadPixelTexture(playerPath, SpriteSize, SpriteSize);
+    if (!IsTextureValid(sprite))
+    {
+        UnloadTexture(strip);
+        return false;
+    }
+
+    unloadTextures();
+    tiles = strip;
+    playerSprite = sprite;
+    return true;
+}
+
+void GameRenderer::unloadTextures()
+{
+    if (tiles.id != 0)
+        UnloadTexture(tiles);
+    if (playerSprite.id != 0)
+        UnloadTexture(playerSprite);
+    tiles = {};
+    playerSprite = {};
+}
+
 void GameRenderer::render(
     const Game& game,
     Rectangle viewport
@@ -34,7 +86,7 @@ void GameRenderer::render(
 {
     const auto& map = game.world.getMap();
 
-    if (map.getWidth() <= 0 || map.getHeight() <= 0 ||
+    if (!IsTextureValid(tiles) || map.getWidth() <= 0 || map.getHeight() <= 0 ||
         viewport.width <= 0 || viewport.height <= 0)
         return;
 
@@ -43,20 +95,16 @@ void GameRenderer::render(
 
     Camera2D camera{};
 
-    camera.target = {
-        worldWidth / 2.0f,
-        worldHeight / 2.0f
-    };
-
+    // Keep every source pixel an integer number of screen pixels wide.
+    const float scale = std::floor(std::min(
+        viewport.width / (map.getWidth() * SpriteSize),
+        viewport.height / (map.getHeight() * SpriteSize)
+    ));
+    camera.zoom = std::max(1.0f, scale) * SpriteSize / TileSize;
     camera.offset = {
-        viewport.x + viewport.width / 2.0f,
-        viewport.y + viewport.height / 2.0f
+        std::round(viewport.x + (viewport.width - worldWidth * camera.zoom) / 2),
+        std::round(viewport.y + (viewport.height - worldHeight * camera.zoom) / 2)
     };
-
-    camera.zoom = std::min(
-        viewport.width / worldWidth,
-        viewport.height / worldHeight
-    );
 
     BeginScissorMode(
         static_cast<int>(viewport.x),
@@ -80,49 +128,15 @@ void GameRenderer::drawMap(const Map& map) const
     {
         for (int x = 0; x < map.getWidth(); ++x)
         {
-            Color color = LIGHTGRAY;
-
-            switch (map.getTile(x, y))
-            {
-                case Tile::Floor:
-                    color = LIGHTGRAY;
-                    break;
-
-                case Tile::Wall:
-                    color = DARKGRAY;
-                    break;
-
-                case Tile::Crate:
-                    color = BROWN;
-                    break;
-
-                case Tile::Bomb:
-                    color = BLACK;
-                    break;
-
-                case Tile::Explosion:
-                    color = ORANGE;
-                    break;
-            }
-
-            const int screenX = x * TileSize;
-            const int screenY = y * TileSize;
-
-            DrawRectangle(
-                screenX,
-                screenY,
-                TileSize,
-                TileSize,
-                color
-            );
-
-            DrawRectangleLines(
-                screenX,
-                screenY,
-                TileSize,
-                TileSize,
-                GRAY
-            );
+            const int index = static_cast<int>(map.getTile(x, y));
+            const Rectangle source{
+                static_cast<float>(index * SpriteSize), 0, SpriteSize, SpriteSize
+            };
+            const Rectangle destination{
+                static_cast<float>(x * TileSize), static_cast<float>(y * TileSize),
+                TileSize, TileSize
+            };
+            DrawTexturePro(tiles, source, destination, {}, 0.0f, WHITE);
         }
     }
 }
@@ -141,11 +155,11 @@ void GameRenderer::drawPlayers(const Game& game) const
         const bool isLocal =
             game.lobby.hasJoinedLobby() && id == game.lobby.getLocalPlayerId();
 
-        DrawRectangle(
-            player.x * TileSize + PlayerPadding,
-            player.y * TileSize + PlayerPadding,
-            TileSize - 2 * PlayerPadding,
-            TileSize - 2 * PlayerPadding,
+        DrawTextureEx(
+            playerSprite,
+            {static_cast<float>(player.x * TileSize), static_cast<float>(player.y * TileSize)},
+            0.0f,
+            static_cast<float>(TileSize) / SpriteSize,
             toRaylibColor(member->getColor(), isLocal)
         );
     }

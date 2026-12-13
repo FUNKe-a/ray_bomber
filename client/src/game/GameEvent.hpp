@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <string>
+#include <unordered_map>
 #include <variant>
 #include <vector>
 
@@ -83,6 +84,7 @@ struct WorldSnapshotReceived
     std::uint64_t roundId = 0;
     std::uint64_t serverTick = 0;
     BoardData board;
+    std::unordered_map<std::uint32_t, PlayerStats> playerStats;
 };
 
 struct PlayerEliminatedReceived

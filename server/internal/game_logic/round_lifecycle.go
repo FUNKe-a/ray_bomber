@@ -47,6 +47,18 @@ func (m *Match) RemovePlayer(conn net.Conn) {
 	delete(m.Players, conn)
 }
 
+// All cells hit by a detonation (including chains) share one expiry.
+// Moving within that blast or re-entering it must not deal damage again.
+func (m *Match) applyBlastDamage(player *MatchPlayer) {
+	expiry := m.blasts[player.position]
+	if player.lives == 0 || expiry <= m.serverTick || player.hitBlasts[expiry] {
+		return
+	}
+	player.hitBlasts[expiry] = true
+	player.lives--
+	m.statsChanged = true
+}
+
 // Called after player commands and bomb resolution.
 func (m *Match) ResolveRoundStep() RoundStepResult {
 	if !m.started || m.result != nil {
@@ -66,13 +78,12 @@ func (m *Match) ResolveRoundStep() RoundStepResult {
 			continue
 		}
 
-		if !player.pendingElimination &&
-			!m.IsBlastActive(player.position) {
+		m.applyBlastDamage(player)
+		if player.lives > 0 {
 			continue
 		}
 
 		player.Eliminated = true
-		player.pendingElimination = false
 
 		eliminations = append(
 			eliminations,
