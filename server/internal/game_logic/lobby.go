@@ -8,14 +8,6 @@ import (
 	"github.com/FUNKe-a/ray_bomber/server/internal/gen/protocol"
 )
 
-type MatchPhase uint8
-
-const (
-	PhaseLobby MatchPhase = iota
-	PhasePreparing
-	PhasePlaying
-	PhaseFinished
-)
 const (
 	tilePrefix uint32 = 19
 )
@@ -31,7 +23,6 @@ type lobby struct {
 	Members map[net.Conn]*protocol.PlayerInfo
 
 	leaderId     uint32 // Zero means no leader.
-	Phase        MatchPhase
 	matchCounter uint64
 	joinOrder    []net.Conn
 	rotation     *mapRotation
@@ -110,7 +101,6 @@ func (lob *lobby) RemoveMember(conn net.Conn) (*protocol.PlayerInfo, bool) {
 
 	if len(lob.Members) == 0 {
 		lob.leaderId = 0
-		lob.Phase = PhaseLobby
 		return player, isLeader
 	}
 

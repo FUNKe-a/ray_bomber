@@ -38,8 +38,7 @@ func (mh *matchHandler) validateAction(
 	roundID uint64,
 	requestID uint64,
 ) protocol.RejectionReason {
-	if mh.Match == nil ||
-		lobby.Phase != gamelogic.PhasePlaying {
+	if mh.Match == nil {
 		return protocol.RejectionReason_REJECTION_WRONG_PHASE
 	}
 
@@ -157,16 +156,12 @@ func (mh *matchHandler) handlePlaceBombRequest(
 }
 
 func (mh *matchHandler) finishTick() error {
-	if mh.Match == nil || lobby.Phase != gamelogic.PhasePlaying {
+	if mh.Match == nil {
 		return nil
 	}
 
 	mh.Match.ResolveBombs()
 	step := mh.Match.ResolveRoundStep()
-
-	if step.Result != nil {
-		lobby.Phase = gamelogic.PhaseFinished
-	}
 
 	var sendErrors []error
 
@@ -222,22 +217,18 @@ func (mh *matchHandler) finishTick() error {
 	return errors.Join(sendErrors...)
 }
 
-func (mh *matchHandler) handleClientMatchReady(conn net.Conn, msg *protocol.ClientMatchReady) error {
-	if mh.Match == nil || msg == nil ||
-		lobby.Phase != gamelogic.PhasePreparing {
-		return nil
+// Records a player's confirmation. Reports whether everyone is now ready.
+func (mh *matchHandler) allReadyAfter(conn net.Conn, msg *protocol.ClientMatchReady) bool {
+	if mh.Match == nil || msg == nil {
+		return false
 	}
 
-	if !mh.Match.SetPlayerReady(conn, msg.GetRoundId()) {
-		return nil
-	}
+	return mh.Match.SetPlayerReady(conn, msg.GetRoundId()) &&
+		mh.Match.AllPlayersReady()
+}
 
-	if !mh.Match.AllPlayersReady() {
-		return nil
-	}
-
+func (mh *matchHandler) startMatch() error {
 	mh.Match.Start()
-	lobby.Phase = gamelogic.PhasePlaying
 	lobby.AdvanceMapRotation()
 
 	envelope := &protocol.Envelope{
@@ -286,7 +277,6 @@ func (mh *matchHandler) resetToLobby(
 
 	// Discard bombs, blasts, positions, results, and round readiness.
 	mh.Match = nil
-	lobby.Phase = gamelogic.PhaseLobby
 
 	for _, member := range lobby.Members {
 		member.IsReady = false
@@ -329,27 +319,13 @@ func (mh *matchHandler) resetToLobby(
 	return errors.Join(resetErr, leaderErr)
 }
 
-func (mh *matchHandler) cancelPreparation(
-	reason protocol.LobbyResetReason,
-) error {
-	return mh.resetToLobby(reason)
-}
-
-func (mh *matchHandler) handleReturnToLobbyRequest(
+// Checks a results-screen request. Only the leader may end the results.
+func (mh *matchHandler) validateReturnToLobby(
 	conn net.Conn,
 	request *protocol.ReturnToLobbyRequest,
-) error {
-	if request == nil {
-		return nil
-	}
-
-	if mh.Match == nil ||
-		lobby.Phase != gamelogic.PhaseFinished ||
-		!mh.Match.IsFinished() {
-		return rejectAction(
-			conn, request.GetRoundId(), request.GetRequestId(),
-			protocol.RejectionReason_REJECTION_WRONG_PHASE,
-		)
+) protocol.RejectionReason {
+	if mh.Match == nil || !mh.Match.IsFinished() {
+		return protocol.RejectionReason_REJECTION_WRONG_PHASE
 	}
 
 	reason := mh.Match.ValidateReturnRequest(
@@ -359,29 +335,18 @@ func (mh *matchHandler) handleReturnToLobbyRequest(
 	)
 
 	if reason != protocol.RejectionReason_REJECTION_UNSPECIFIED {
-		return rejectAction(
-			conn, request.GetRoundId(), request.GetRequestId(),
-			reason,
-		)
+		return reason
 	}
 
 	member, exists := lobby.Members[conn]
-
 	if !exists {
-		return rejectAction(
-			conn, request.GetRoundId(), request.GetRequestId(),
-			protocol.RejectionReason_REJECTION_INVALID_REQUEST,
-		)
+		return protocol.RejectionReason_REJECTION_INVALID_REQUEST
 	}
 
 	if member.GetId() != lobby.LeaderId() {
-		return rejectAction(
-			conn, request.GetRoundId(), request.GetRequestId(),
-			protocol.RejectionReason_REJECTION_NOT_LEADER,
-		)
+		return protocol.RejectionReason_REJECTION_NOT_LEADER
 	}
 
-	return mh.resetToLobby(
-		protocol.LobbyResetReason_RESET_ROUND_FINISHED,
-	)
+	return protocol.RejectionReason_REJECTION_UNSPECIFIED
 }
+

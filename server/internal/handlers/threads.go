@@ -1,8 +1,8 @@
 package handlers
 
 import (
-	"errors"
 	"log/slog"
+	"net"
 	"time"
 
 	gamelogic "github.com/FUNKe-a/ray_bomber/server/internal/game_logic"
@@ -17,9 +17,29 @@ const (
 	preparationTimeout  = 15 * time.Second
 )
 
+// The State pattern's context. It owns the current room state and
+// delegates every request and tick to it.
 type simulation struct {
-	match     matchHandler
-	prepareBy time.Time
+	match matchHandler
+	state roomState
+}
+
+// A zero simulation starts in the lobby.
+func (sim *simulation) current() roomState {
+	if sim.state == nil {
+		sim.state = &lobbyState{}
+	}
+	return sim.state
+}
+
+func (sim *simulation) enter(next roomState) {
+	slog.Debug("Room state changed", "from", sim.current().name(), "to", next.name())
+	sim.state = next
+}
+
+func (sim *simulation) isPlaying() bool {
+	_, playing := sim.current().(*playingState)
+	return playing
 }
 
 func RunSimulation(messages <-chan netio.MsgWrapper) {
@@ -36,26 +56,11 @@ func RunSimulation(messages <-chan netio.MsgWrapper) {
 }
 
 func (sim *simulation) step(messages <-chan netio.MsgWrapper) bool {
-	if lobby.Phase == gamelogic.PhasePreparing &&
-		!sim.prepareBy.IsZero() &&
-		!time.Now().Before(sim.prepareBy) {
-		sim.prepareBy = time.Time{}
+	sim.current().beginTick(sim)
 
-		if err := sim.match.cancelPreparation(
-			protocol.LobbyResetReason_RESET_PREPARATION_TIMEOUT,
-		); err != nil {
-			slog.Warn("Preparation reset failed", "err", err)
-		}
-	}
-
-	// Remember which round actually began a tick. A message below can
+	// Remember which state actually began a tick. A message below can
 	// disconnect the last player or start a new round at tick zero.
-	playing := sim.match.Match
-	if lobby.Phase == gamelogic.PhasePlaying && playing != nil {
-		playing.BeginTick()
-	} else {
-		playing = nil
-	}
+	tickState := sim.current()
 
 drain:
 	for range maxMessagesPerFrame {
@@ -65,15 +70,14 @@ drain:
 				return false
 			}
 
-			before := lobby.Phase
+			wasPlaying := sim.isPlaying()
 			if err := sim.handleMessage(wrapper); err != nil {
 				slog.Warn("Handler failed", "err", err)
 			}
 
 			// StartMatch announces tick zero. Leave subsequent messages
 			// in the channel until the new round begins tick one.
-			if before != gamelogic.PhasePlaying &&
-				lobby.Phase == gamelogic.PhasePlaying {
+			if !wasPlaying && sim.isPlaying() {
 				break drain
 			}
 
@@ -82,10 +86,8 @@ drain:
 		}
 	}
 
-	if playing != nil &&
-		sim.match.Match == playing &&
-		lobby.Phase == gamelogic.PhasePlaying {
-		if err := sim.match.finishTick(); err != nil {
+	if sim.current() == tickState {
+		if err := tickState.endTick(sim); err != nil {
 			slog.Warn("Simulation tick failed", "err", err)
 		}
 	}
@@ -94,79 +96,62 @@ drain:
 }
 
 func (sim *simulation) handleMessage(wrapper netio.MsgWrapper) error {
+	state := sim.current()
+	conn := wrapper.Conn
+
 	if wrapper.Disconnected {
-		return sim.handleDisconnect(wrapper)
+		return state.disconnect(sim, conn)
 	}
 
 	if wrapper.Msg == nil {
 		return nil
 	}
 
-	conn := wrapper.Conn
-
 	switch msg := wrapper.Msg.Payload.(type) {
 	case *protocol.Envelope_JoinLobbyRequest:
-		return handleJoinLobbyRequest(conn, msg.JoinLobbyRequest)
+		return state.join(sim, conn, msg.JoinLobbyRequest)
 
 	case *protocol.Envelope_UpdateReadyState:
-		return handleUpdateReadyState(conn, msg.UpdateReadyState)
+		return state.setReady(sim, conn, msg.UpdateReadyState)
 
 	case *protocol.Envelope_GameStartRequest:
-		next, err := handleGameStartRequest(conn)
-		if next == nil {
-			return err
-		}
-
-		sim.match.Match = next
-		setupErr := sim.match.sendMatchSetup()
-		sim.prepareBy = time.Now().Add(preparationTimeout)
-		return errors.Join(err, setupErr)
+		return state.requestStart(sim, conn)
 
 	case *protocol.Envelope_ClientMatchReady:
-		err := sim.match.handleClientMatchReady(conn, msg.ClientMatchReady)
-		if lobby.Phase == gamelogic.PhasePlaying {
-			sim.prepareBy = time.Time{}
-		}
-		return err
+		return state.matchReady(sim, conn, msg.ClientMatchReady)
 
 	case *protocol.Envelope_MoveRequest:
-		return sim.match.handleMoveRequest(conn, msg.MoveRequest)
+		return state.move(sim, conn, msg.MoveRequest)
 
 	case *protocol.Envelope_PlaceBombRequest:
-		return sim.match.handlePlaceBombRequest(conn, msg.PlaceBombRequest)
+		return state.placeBomb(sim, conn, msg.PlaceBombRequest)
 
 	case *protocol.Envelope_ReturnToLobbyRequest:
-		return sim.match.handleReturnToLobbyRequest(conn, msg.ReturnToLobbyRequest)
+		return state.returnToLobby(sim, conn, msg.ReturnToLobbyRequest)
 	}
 
 	return nil
 }
 
-func (sim *simulation) handleDisconnect(wrapper netio.MsgWrapper) error {
-	conn := wrapper.Conn
-	match := sim.match.Match
-
-	cancelPreparation := match != nil &&
-		lobby.Phase == gamelogic.PhasePreparing &&
-		match.PlayerExists(conn)
-
-	if match != nil {
-		match.RemovePlayer(conn)
+// Shared by every state. An empty room always goes back to the lobby.
+func (sim *simulation) removeConnection(conn net.Conn) error {
+	if sim.match.Match != nil {
+		sim.match.Match.RemovePlayer(conn)
 	}
 
 	err := handlePlayerDisconnect(conn)
 
-	if cancelPreparation {
-		sim.prepareBy = time.Time{}
-		err = errors.Join(err, sim.match.cancelPreparation(
-			protocol.LobbyResetReason_RESET_PREPARATION_DISCONNECT,
-		))
-	}
-
 	if len(lobby.Members) == 0 {
-		sim.prepareBy = time.Time{}
 		sim.match.Match = nil
+		sim.enter(&lobbyState{})
 	}
 
 	return err
 }
+
+// Discards the round and returns everyone to the lobby.
+func (sim *simulation) backToLobby(reason protocol.LobbyResetReason) error {
+	sim.enter(&lobbyState{})
+	return sim.match.resetToLobby(reason)
+}
+

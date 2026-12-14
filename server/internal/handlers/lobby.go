@@ -11,7 +11,7 @@ import (
 )
 
 func handleJoinLobbyRequest(conn net.Conn, msg *protocol.JoinLobbyRequest) error {
-	if lobby.Phase != gamelogic.PhaseLobby || lobby.IsFull() {
+	if lobby.IsFull() {
 		return netio.Disconnect(conn)
 	}
 
@@ -64,8 +64,7 @@ func handleJoinLobbyRequest(conn net.Conn, msg *protocol.JoinLobbyRequest) error
 func handleUpdateReadyState(conn net.Conn, msg *protocol.UpdateReadyState) error {
 	player, exists := lobby.Members[conn]
 
-	if !exists || msg == nil ||
-		lobby.Phase != gamelogic.PhaseLobby {
+	if !exists || msg == nil {
 		return nil
 	}
 
@@ -131,7 +130,7 @@ func handleGameStartRequest(
 ) (*gamelogic.Match, error) {
 	player, exists := lobby.Members[conn]
 
-	if !exists || lobby.Phase != gamelogic.PhaseLobby || player.GetId() != lobby.LeaderId() {
+	if !exists || player.GetId() != lobby.LeaderId() {
 		return nil, nil
 	}
 
@@ -149,7 +148,6 @@ func handleGameStartRequest(
 	if err != nil {
 		return nil, err
 	}
-	lobby.Phase = gamelogic.PhasePreparing
 
 	gameStart := &protocol.Envelope{
 		Payload: &protocol.Envelope_GameStart{
@@ -163,3 +161,4 @@ func handleGameStartRequest(
 
 	return match, startErr
 }
+
