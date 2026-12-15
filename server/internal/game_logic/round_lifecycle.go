@@ -136,6 +136,10 @@ func (m *Match) ResolveRoundStep() RoundStepResult {
 	m.result = result
 	m.started = false
 
+	if m.mediator != nil {
+		m.mediator.RoundEnded()
+	}
+
 	return RoundStepResult{
 		Eliminations: eliminations,
 		Result:       m.GetResult(),

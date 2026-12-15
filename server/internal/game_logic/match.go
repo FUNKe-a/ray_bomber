@@ -35,9 +35,18 @@ func (player *MatchPlayer) GetSpawn() *protocol.Cell {
 	}
 }
 
+// Mediator pattern: the match is a colleague of the game room. It reports
+// when its round starts and ends, and never talks to the lobby or the
+// network itself.
+type MatchMediator interface {
+	MatchStarted()
+	RoundEnded()
+}
+
 type Match struct {
-	id      uint64
-	Players map[net.Conn]*MatchPlayer
+	id       uint64
+	mediator MatchMediator // Optional: nil sends no notifications.
+	Players  map[net.Conn]*MatchPlayer
 
 	// This board contains only floor, walls, and crates.
 	board  *protocol.Board
@@ -95,9 +104,17 @@ func (m *Match) GetRules() *protocol.RoundRules {
 	return proto.Clone(m.rules).(*protocol.RoundRules)
 }
 
+func (m *Match) SetMediator(mediator MatchMediator) {
+	m.mediator = mediator
+}
+
 func (m *Match) Start() {
 	m.started = true
 	m.serverTick = 0
+
+	if m.mediator != nil {
+		m.mediator.MatchStarted()
+	}
 }
 
 func (m *Match) GetServerTick() uint64 {

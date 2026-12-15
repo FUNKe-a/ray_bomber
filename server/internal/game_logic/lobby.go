@@ -19,30 +19,33 @@ var availableColors = []protocol.Color{
 	protocol.Color_YELLOW,
 }
 
-type lobby struct {
+// Mediator pattern: the lobby is a colleague. It reports membership
+// changes to its mediator (the game room) and never talks to the match
+// or the network itself.
+type LobbyMediator interface {
+	MemberLeft(conn net.Conn, member *protocol.PlayerInfo)
+	LeaderChanged(leaderID uint32)
+}
+
+type Lobby struct {
 	Members map[net.Conn]*protocol.PlayerInfo
 
 	leaderId     uint32 // Zero means no leader.
 	matchCounter uint64
 	joinOrder    []net.Conn
 	rotation     *mapRotation
+	mediator     LobbyMediator // Optional: nil sends no notifications.
 }
 
-var lobbyInstance *lobby
-
-func GetLobby() *lobby {
-	if lobbyInstance == nil {
-		lobbyInstance = new(lobby)
-	}
-
-	return lobbyInstance
+func NewLobby(mediator LobbyMediator) *Lobby {
+	return &Lobby{mediator: mediator}
 }
 
-func (lob *lobby) LeaderId() uint32 {
+func (lob *Lobby) LeaderId() uint32 {
 	return lob.leaderId
 }
 
-func (lob *lobby) AddMember(p_conn net.Conn, username string) (uint32, protocol.Color, error) {
+func (lob *Lobby) AddMember(p_conn net.Conn, username string) (uint32, protocol.Color, error) {
 	if lob.Members == nil {
 		lob.Members = make(map[net.Conn]*protocol.PlayerInfo)
 	}
@@ -79,7 +82,7 @@ func (lob *lobby) AddMember(p_conn net.Conn, username string) (uint32, protocol.
 	return 0, protocol.Color_UNKNOWN, errors.New("lobby is full")
 }
 
-func (lob *lobby) RemoveMember(conn net.Conn) (*protocol.PlayerInfo, bool) {
+func (lob *Lobby) RemoveMember(conn net.Conn) (*protocol.PlayerInfo, bool) {
 	player, exists := lob.Members[conn]
 	if !exists || player == nil {
 		return nil, false
@@ -101,25 +104,50 @@ func (lob *lobby) RemoveMember(conn net.Conn) (*protocol.PlayerInfo, bool) {
 
 	if len(lob.Members) == 0 {
 		lob.leaderId = 0
-		return player, isLeader
-	}
-
-	if isLeader {
+	} else if isLeader {
 		lob.leaderId = 0
 		lob.updateLeader()
+	}
+
+	if lob.mediator != nil {
+		lob.mediator.MemberLeft(conn, player)
+		if isLeader && lob.leaderId != 0 {
+			lob.mediator.LeaderChanged(lob.leaderId)
+		}
 	}
 
 	return player, isLeader
 }
 
-func (lob *lobby) IsFull() bool {
+func (lob *Lobby) IsEmpty() bool {
+	return len(lob.Members) == 0
+}
+
+func (lob *Lobby) IsMember(conn net.Conn) bool {
+	_, exists := lob.Members[conn]
+	return exists
+}
+
+func (lob *Lobby) IsLeader(conn net.Conn) bool {
+	member, exists := lob.Members[conn]
+	return exists && member.GetId() == lob.leaderId
+}
+
+// Every member must confirm readiness again before the next round.
+func (lob *Lobby) ClearReadiness() {
+	for _, member := range lob.Members {
+		member.IsReady = false
+	}
+}
+
+func (lob *Lobby) IsFull() bool {
 	if len(lob.Members) >= 4 {
 		return true
 	}
 	return false
 }
 
-func (lob *lobby) updateLeader() {
+func (lob *Lobby) updateLeader() {
 	if lob.leaderId != 0 {
 		return
 	}
@@ -132,7 +160,7 @@ func (lob *lobby) updateLeader() {
 	}
 }
 
-func (lob *lobby) LoadMapDirectory(dir string) error {
+func (lob *Lobby) LoadMapDirectory(dir string) error {
 	rotation, err := loadMapRotation(dir)
 	if err != nil {
 		return err
@@ -141,13 +169,13 @@ func (lob *lobby) LoadMapDirectory(dir string) error {
 	return nil
 }
 
-func (lob *lobby) AdvanceMapRotation() {
+func (lob *Lobby) AdvanceMapRotation() {
 	if lob.rotation != nil {
 		lob.rotation.advance()
 	}
 }
 
-func (lob *lobby) StartMatch() (*Match, error) {
+func (lob *Lobby) StartMatch() (*Match, error) {
 	var builder MapBuilder
 	if lob.rotation != nil {
 		builder = lob.rotation.currentBuilder()
