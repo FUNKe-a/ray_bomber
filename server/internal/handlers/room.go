@@ -17,27 +17,27 @@ const (
 	preparationTimeout  = 15 * time.Second
 )
 
-// Room is the Mediator between its colleagues, the lobby and the match
-// handler. They report events to the room and never call each other.
+// Room is the Mediator between its colleagues, the lobby and the match.
+// They report events to the room and never call each other. The room is
+// also the only part that talks to the network.
 // The room is also the State pattern's context: it keeps the current
 // phase and delegates every request and tick to it.
 type Room struct {
 	lobby *gamelogic.Lobby
-	match matchHandler
+	match *gamelogic.Match // Nil between rounds.
 	state roomState
 }
 
 // The room implements both colleagues' mediator interfaces.
 var (
 	_ gamelogic.LobbyMediator = (*Room)(nil)
-	_ matchMediator           = (*Room)(nil)
+	_ gamelogic.MatchMediator = (*Room)(nil)
 )
 
 // Creates a room in the lobby phase. An empty mapDir uses the default arena.
 func NewRoom(mapDir string) (*Room, error) {
 	room := &Room{state: &lobbyState{}}
 	room.lobby = gamelogic.NewLobby(room)
-	room.match.room = room
 
 	if mapDir != "" {
 		if err := room.lobby.LoadMapDirectory(mapDir); err != nil {
@@ -65,8 +65,8 @@ func (room *Room) isPlaying() bool {
 // ---- Lobby colleague notifications ----
 
 func (room *Room) MemberLeft(conn net.Conn, member *protocol.PlayerInfo) {
-	if room.match.Match != nil {
-		room.match.Match.RemovePlayer(conn)
+	if room.match != nil {
+		room.match.RemovePlayer(conn)
 	}
 
 	left := &protocol.Envelope{
@@ -83,7 +83,7 @@ func (room *Room) MemberLeft(conn net.Conn, member *protocol.PlayerInfo) {
 
 	// An empty room always goes back to the lobby.
 	if room.lobby.IsEmpty() {
-		room.match.Match = nil
+		room.match = nil
 		room.enter(&lobbyState{})
 	}
 }
@@ -92,18 +92,16 @@ func (room *Room) LeaderChanged(leaderID uint32) {
 	room.logSendError(room.announceLeader(leaderID))
 }
 
-// ---- Match colleague notifications and queries ----
+// ---- Match colleague notifications ----
 
-func (room *Room) matchStarted() {
+// A new round uses the next map in the rotation.
+func (room *Room) MatchStarted() {
 	room.lobby.AdvanceMapRotation()
 }
 
-func (room *Room) isMember(conn net.Conn) bool {
-	return room.lobby.IsMember(conn)
-}
-
-func (room *Room) isLeader(conn net.Conn) bool {
-	return room.lobby.IsLeader(conn)
+// The results screen follows the round.
+func (room *Room) RoundEnded() {
+	room.enter(&finishedState{})
 }
 
 // ---- Coordination used by the states ----
@@ -112,12 +110,12 @@ func (room *Room) isLeader(conn net.Conn) bool {
 func (room *Room) backToLobby(reason protocol.LobbyResetReason) error {
 	room.enter(&lobbyState{})
 
-	if room.match.Match == nil {
+	if room.match == nil {
 		return nil
 	}
 
-	roundID := room.match.Match.GetId()
-	room.match.Match = nil
+	roundID := room.match.GetId()
+	room.match = nil
 	room.lobby.ClearReadiness()
 
 	reset := &protocol.Envelope{
@@ -141,6 +139,10 @@ func (room *Room) backToLobby(reason protocol.LobbyResetReason) error {
 
 func (room *Room) broadcastToLobby(envelope *protocol.Envelope) error {
 	return netio.BroadcastMessage(maps.Keys(room.lobby.Members), envelope)
+}
+
+func (room *Room) broadcastToMatch(envelope *protocol.Envelope) error {
+	return netio.BroadcastMessage(maps.Keys(room.match.Players), envelope)
 }
 
 func (room *Room) announceLeader(leaderID uint32) error {
