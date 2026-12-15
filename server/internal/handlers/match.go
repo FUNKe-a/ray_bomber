@@ -10,8 +10,17 @@ import (
 	netio "github.com/FUNKe-a/ray_bomber/server/internal/net_io"
 )
 
+// What the match handler may ask of its mediator, the Room.
+// It never reads the lobby directly.
+type matchMediator interface {
+	isMember(conn net.Conn) bool
+	matchStarted()
+}
+
+// A colleague of the Room: it runs one round.
 type matchHandler struct {
 	Match *gamelogic.Match
+	room  matchMediator
 }
 
 func rejectAction(
@@ -42,7 +51,7 @@ func (mh *matchHandler) validateAction(
 		return protocol.RejectionReason_REJECTION_WRONG_PHASE
 	}
 
-	if _, exists := lobby.Members[conn]; !exists {
+	if !mh.room.isMember(conn) {
 		return protocol.RejectionReason_REJECTION_INVALID_REQUEST
 	}
 
@@ -106,7 +115,7 @@ func (mh *matchHandler) handleMoveRequest(
 	envelope := &protocol.Envelope{
 		Payload: &protocol.Envelope_PlayerMovement{
 			PlayerMovement: &protocol.PlayerMovement{
-				Id:         lobby.Members[conn].GetId(),
+				Id:         mh.Match.Players[conn].ID,
 				Pos:        position,
 				RoundId:    mh.Match.GetId(),
 				ServerTick: mh.Match.GetServerTick(),
@@ -138,7 +147,7 @@ func (mh *matchHandler) handlePlaceBombRequest(
 	if reason == protocol.RejectionReason_REJECTION_UNSPECIFIED {
 		_, reason = mh.Match.PlaceBomb(
 			conn,
-			lobby.Members[conn].GetId(),
+			mh.Match.Players[conn].ID,
 		)
 	}
 
@@ -229,7 +238,7 @@ func (mh *matchHandler) allReadyAfter(conn net.Conn, msg *protocol.ClientMatchRe
 
 func (mh *matchHandler) startMatch() error {
 	mh.Match.Start()
-	lobby.AdvanceMapRotation()
+	mh.room.matchStarted()
 
 	envelope := &protocol.Envelope{
 		Payload: &protocol.Envelope_StartMatch{
@@ -245,9 +254,9 @@ func (mh *matchHandler) startMatch() error {
 
 func (mh *matchHandler) sendMatchSetup() error {
 	spawns := make([]*protocol.PlayerSpawnInfo, 0, len(mh.Match.Players))
-	for conn, participant := range mh.Match.Players {
+	for _, participant := range mh.Match.Players {
 		spawns = append(spawns, &protocol.PlayerSpawnInfo{
-			PlayerId: lobby.Members[conn].GetId(),
+			PlayerId: participant.ID,
 			Pos:      participant.GetSpawn(),
 		})
 	}
@@ -265,88 +274,3 @@ func (mh *matchHandler) sendMatchSetup() error {
 
 	return netio.BroadcastMessage(maps.Keys(mh.Match.Players), envelope)
 }
-
-func (mh *matchHandler) resetToLobby(
-	reason protocol.LobbyResetReason,
-) error {
-	if mh.Match == nil {
-		return nil
-	}
-
-	roundID := mh.Match.GetId()
-
-	// Discard bombs, blasts, positions, results, and round readiness.
-	mh.Match = nil
-
-	for _, member := range lobby.Members {
-		member.IsReady = false
-	}
-
-	reset := &protocol.Envelope{
-		Payload: &protocol.Envelope_LobbyReset{
-			LobbyReset: &protocol.LobbyReset{
-				RoundId: roundID,
-				Reason:  reason,
-			},
-		},
-	}
-
-	resetErr := netio.BroadcastMessage(
-		maps.Keys(lobby.Members),
-		reset,
-	)
-
-	var leaderErr error
-
-	if lobby.LeaderId() != 0 {
-		leader := &protocol.Envelope{
-			Payload: &protocol.Envelope_PlayerEvent{
-				PlayerEvent: &protocol.PlayerEvent{
-					Id: lobby.LeaderId(),
-					EventType: &protocol.PlayerEvent_SetLeader{
-						SetLeader: &protocol.PlayerSetLeader{},
-					},
-				},
-			},
-		}
-
-		leaderErr = netio.BroadcastMessage(
-			maps.Keys(lobby.Members),
-			leader,
-		)
-	}
-
-	return errors.Join(resetErr, leaderErr)
-}
-
-// Checks a results-screen request. Only the leader may end the results.
-func (mh *matchHandler) validateReturnToLobby(
-	conn net.Conn,
-	request *protocol.ReturnToLobbyRequest,
-) protocol.RejectionReason {
-	if mh.Match == nil || !mh.Match.IsFinished() {
-		return protocol.RejectionReason_REJECTION_WRONG_PHASE
-	}
-
-	reason := mh.Match.ValidateReturnRequest(
-		conn,
-		request.GetRoundId(),
-		request.GetRequestId(),
-	)
-
-	if reason != protocol.RejectionReason_REJECTION_UNSPECIFIED {
-		return reason
-	}
-
-	member, exists := lobby.Members[conn]
-	if !exists {
-		return protocol.RejectionReason_REJECTION_INVALID_REQUEST
-	}
-
-	if member.GetId() != lobby.LeaderId() {
-		return protocol.RejectionReason_REJECTION_NOT_LEADER
-	}
-
-	return protocol.RejectionReason_REJECTION_UNSPECIFIED
-}
-

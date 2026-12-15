@@ -8,7 +8,6 @@ import (
 	"net"
 	"os"
 
-	gamelogic "github.com/FUNKe-a/ray_bomber/server/internal/game_logic"
 	"github.com/FUNKe-a/ray_bomber/server/internal/handlers"
 	netio "github.com/FUNKe-a/ray_bomber/server/internal/net_io"
 )
@@ -19,11 +18,13 @@ func main() {
 	mapDir := flag.String("map-dir", "", "directory containing numbered ASCII map files")
 	flag.Parse()
 
+	room, err := handlers.NewRoom(*mapDir)
+	if err != nil {
+		slog.Error("Failed to load map rotation", "directory", *mapDir, "err", err)
+		os.Exit(1)
+	}
+
 	if *mapDir != "" {
-		if err := gamelogic.GetLobby().LoadMapDirectory(*mapDir); err != nil {
-			slog.Error("Failed to load map rotation", "directory", *mapDir, "err", err)
-			os.Exit(1)
-		}
 		slog.Info("Using map rotation", "directory", *mapDir)
 	} else {
 		slog.Info("Using default arena with random crates")
@@ -39,7 +40,7 @@ func main() {
 	slog.Info("TCP socket opened on 127.0.0.1:6769")
 
 	messages := make(chan netio.MsgWrapper, 30)
-	go handlers.RunSimulation(messages)
+	go room.Run(messages)
 
 	for {
 		conn, err := ln.Accept()

@@ -11,7 +11,7 @@ import (
 )
 
 func TestMapBonusStrategies(t *testing.T) {
-	room := &lobby{}
+	room := &Lobby{}
 	m, err := room.StartMatch()
 	if err != nil {
 		t.Fatal(err)
@@ -54,7 +54,7 @@ func TestFileCrateContents(t *testing.T) {
 	if err := os.WriteFile(path, []byte(layout), 0600); err != nil {
 		t.Fatal(err)
 	}
-	room := &lobby{}
+	room := &Lobby{}
 	if err := room.LoadMapDirectory(dir); err != nil {
 		t.Fatal(err)
 	}
