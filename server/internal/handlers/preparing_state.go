@@ -9,7 +9,6 @@ import (
 	"github.com/FUNKe-a/ray_bomber/server/internal/gen/protocol"
 )
 
-// Clients load the map and confirm. The round starts once all are ready.
 type preparingState struct {
 	baseState
 	deadline time.Time
@@ -26,7 +25,7 @@ func (*preparingState) matchReady(room *Room, conn net.Conn, msg *protocol.Clien
 	}
 
 	room.enter(&playingState{})
-	match.Start() // Notifies the room, which advances the map rotation.
+	match.Start()
 
 	return room.broadcastToMatch(&protocol.Envelope{
 		Payload: &protocol.Envelope_StartMatch{
@@ -39,7 +38,6 @@ func (*preparingState) matchReady(room *Room, conn net.Conn, msg *protocol.Clien
 }
 
 func (s *preparingState) disconnect(room *Room, conn net.Conn) error {
-	// A player who leaves during preparation cancels the round.
 	cancel := room.match != nil && room.match.PlayerExists(conn)
 
 	err := s.baseState.disconnect(room, conn)

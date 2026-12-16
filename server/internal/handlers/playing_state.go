@@ -7,15 +7,12 @@ import (
 	"github.com/FUNKe-a/ray_bomber/server/internal/gen/protocol"
 )
 
-// The round is running: moves and bombs are accepted, and every tick
-// resolves explosions until one player is left.
 type playingState struct {
 	baseState
 }
 
 func (*playingState) name() string { return "playing" }
 
-// Checks shared by every gameplay request.
 func (*playingState) validate(
 	room *Room,
 	conn net.Conn,
@@ -101,8 +98,6 @@ func (*playingState) beginTick(room *Room) {
 	room.match.BeginTick()
 }
 
-// Resolves the tick, then publishes the board, eliminations and result.
-// A finished round notifies the room, which enters the finished state.
 func (*playingState) endTick(room *Room) error {
 	match := room.match
 

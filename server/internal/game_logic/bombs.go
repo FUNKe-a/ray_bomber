@@ -22,39 +22,11 @@ func (m *Match) PlaceBomb(
 	conn net.Conn,
 	ownerID uint32,
 ) (uint64, protocol.RejectionReason) {
-	player, exists := m.Players[conn]
-	if !exists {
-		return 0,
-			protocol.RejectionReason_REJECTION_INVALID_REQUEST
+	ctx := m.newContext(conn)
+	if reason := bombChain.Check(ctx); reason != allowed {
+		return 0, reason
 	}
-
-	if player.Eliminated || player.lives == 0 {
-		return 0,
-			protocol.RejectionReason_REJECTION_PLAYER_ELIMINATED
-	}
-
-	if player.activeBombs >= player.abilities.GetBombCapacity() {
-		return 0,
-			protocol.RejectionReason_REJECTION_BOMB_CAPACITY_REACHED
-	}
-
-	if _, occupied := m.bombAt[player.position]; occupied {
-		return 0,
-			protocol.RejectionReason_REJECTION_TILE_BLOCKED
-	}
-
-	index := int(player.position.Y)*int(m.board.GetWidth()) +
-		int(player.position.X)
-
-	if m.board.Cells[index] != protocol.Terrain_TERRAIN_FLOOR {
-		return 0,
-			protocol.RejectionReason_REJECTION_TILE_BLOCKED
-	}
-
-	if m.nextBombID == 0 {
-		return 0,
-			protocol.RejectionReason_REJECTION_INVALID_REQUEST
-	}
+	player := ctx.player
 
 	id := m.nextBombID
 	m.nextBombID++

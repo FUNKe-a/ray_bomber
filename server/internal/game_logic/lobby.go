@@ -19,9 +19,7 @@ var availableColors = []protocol.Color{
 	protocol.Color_YELLOW,
 }
 
-// Mediator pattern: the lobby is a colleague. It reports membership
-// changes to its mediator (the game room) and never talks to the match
-// or the network itself.
+// Mediator pattern: the lobby is a colleague of the room.
 type LobbyMediator interface {
 	MemberLeft(conn net.Conn, member *protocol.PlayerInfo)
 	LeaderChanged(leaderID uint32)
@@ -34,7 +32,7 @@ type Lobby struct {
 	matchCounter uint64
 	joinOrder    []net.Conn
 	rotation     *mapRotation
-	mediator     LobbyMediator // Optional: nil sends no notifications.
+	mediator     LobbyMediator // May be nil.
 }
 
 func NewLobby(mediator LobbyMediator) *Lobby {

@@ -7,9 +7,7 @@ import (
 	netio "github.com/FUNKe-a/ray_bomber/server/internal/net_io"
 )
 
-// State pattern: the room's phase decides how each request is handled.
-// The Room is the context and delegates every request to its current
-// state. A state changes the phase by calling room.enter.
+// State pattern: each phase of the room handles requests differently.
 type roomState interface {
 	name() string
 
@@ -22,17 +20,14 @@ type roomState interface {
 	returnToLobby(room *Room, conn net.Conn, msg *protocol.ReturnToLobbyRequest) error
 	disconnect(room *Room, conn net.Conn) error
 
-	// Called before and after the messages of one simulation tick.
 	beginTick(room *Room)
 	endTick(room *Room) error
 }
 
-// Default behaviour for requests that are not valid in the current phase.
-// Each concrete state embeds it and overrides only what it allows.
+// Rejects everything. Each state overrides what its phase allows.
 type baseState struct{}
 
 func (baseState) join(_ *Room, conn net.Conn, _ *protocol.JoinLobbyRequest) error {
-	// Players can only join between rounds.
 	return netio.Disconnect(conn)
 }
 
@@ -73,7 +68,6 @@ func (baseState) returnToLobby(_ *Room, conn net.Conn, msg *protocol.ReturnToLob
 }
 
 func (baseState) disconnect(room *Room, conn net.Conn) error {
-	// The lobby notifies the room, which updates the match.
 	room.lobby.RemoveMember(conn)
 	return nil
 }
