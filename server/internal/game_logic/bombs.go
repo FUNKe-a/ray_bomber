@@ -23,7 +23,7 @@ func (m *Match) PlaceBomb(
 	ownerID uint32,
 ) (uint64, protocol.RejectionReason) {
 	ctx := m.newContext(conn)
-	if reason := bombChain.Check(ctx); reason != allowed {
+	if reason := m.bombChain.Check(ctx); reason != allowed {
 		return 0, reason
 	}
 	player := ctx.player

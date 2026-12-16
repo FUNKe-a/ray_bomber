@@ -92,51 +92,81 @@ func calculateRays(
 	cells := []Position{origin}
 
 	for _, direction := range directions {
-		current := origin
-
-		for step := uint32(0); step < blastRange; step++ {
-			// A diagonal ray cannot pass around a wall corner.
-			if direction.X != 0 && direction.Y != 0 {
-				horizontal := Position{
-					X: current.X + direction.X,
-					Y: current.Y,
-				}
-				vertical := Position{
-					X: current.X,
-					Y: current.Y + direction.Y,
-				}
-
-				if board.TerrainAt(horizontal) == protocol.Terrain_TERRAIN_WALL ||
-					board.TerrainAt(vertical) == protocol.Terrain_TERRAIN_WALL {
-					break
-				}
-			}
-
-			next := Position{
-				X: current.X + direction.X,
-				Y: current.Y + direction.Y,
-			}
-
-			terrain := board.TerrainAt(next)
-
-			// Walls and board boundaries are excluded.
-			if terrain == protocol.Terrain_TERRAIN_WALL {
-				break
-			}
-
-			cells = append(cells, next)
-
-			// Crates and bombs are included, but stop this ray.
-			if terrain == protocol.Terrain_TERRAIN_CRATE ||
-				board.HasBomb(next) {
-				break
-			}
-
-			current = next
+		ray := newRayIterator(board, origin, direction, blastRange)
+		for ray.HasNext() {
+			cells = append(cells, ray.Next())
 		}
 	}
 
 	return cells
+}
+
+// Iterator: yields the cells one explosion ray reaches, nearest first.
+type RayIterator struct {
+	board     ExplosionBoard
+	current   Position
+	direction Position
+	remaining uint32
+	stopped   bool
+}
+
+func newRayIterator(
+	board ExplosionBoard,
+	origin Position,
+	direction Position,
+	blastRange uint32,
+) *RayIterator {
+	return &RayIterator{
+		board:     board,
+		current:   origin,
+		direction: direction,
+		remaining: blastRange,
+	}
+}
+
+func (it *RayIterator) HasNext() bool {
+	_, ok := it.peek()
+	return ok
+}
+
+func (it *RayIterator) Next() Position {
+	next, _ := it.peek()
+	it.current = next
+	it.remaining--
+
+	// Crates and bombs are included, but stop the ray.
+	if it.board.TerrainAt(next) == protocol.Terrain_TERRAIN_CRATE ||
+		it.board.HasBomb(next) {
+		it.stopped = true
+	}
+
+	return next
+}
+
+func (it *RayIterator) peek() (Position, bool) {
+	if it.stopped || it.remaining == 0 {
+		return Position{}, false
+	}
+
+	d := it.direction
+	wall := func(position Position) bool {
+		return it.board.TerrainAt(position) == protocol.Terrain_TERRAIN_WALL
+	}
+
+	// A diagonal ray cannot pass around a wall corner.
+	if d.X != 0 && d.Y != 0 &&
+		(wall(Position{X: it.current.X + d.X, Y: it.current.Y}) ||
+			wall(Position{X: it.current.X, Y: it.current.Y + d.Y})) {
+		return Position{}, false
+	}
+
+	// Walls and board boundaries are excluded.
+	next := Position{X: it.current.X + d.X, Y: it.current.Y + d.Y}
+	if wall(next) {
+		return Position{}, false
+	}
+
+	return next, true
 }
 
 // Read-only view used for all explosions within one simulation tick.

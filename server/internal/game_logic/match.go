@@ -63,6 +63,10 @@ type Match struct {
 
 	explosionStrategy ExplosionStrategy
 
+	requestChain ActionCheck
+	moveChain    ActionCheck
+	bombChain    ActionCheck
+
 	lastSnapshot       []protocol.Terrain
 	statsChanged       bool
 	pendingDisconnects []*protocol.PlayerEliminated
@@ -179,6 +183,10 @@ func NewMatch(lobbyMembers iter.Seq[net.Conn], gameMap *GameMap) *Match {
 		nextBombID:    1,
 
 		explosionStrategy: CrossBlastStrategy{},
+
+		requestChain: newRequestChain(),
+		moveChain:    newMoveChain(),
+		bombChain:    newBombChain(),
 	}
 
 	i := 0
@@ -229,7 +237,7 @@ func (m *Match) MovePlayer(
 	ctx := m.newContext(conn)
 	ctx.step = &Position{X: step.GetX(), Y: step.GetY()}
 
-	if reason := moveChain.Check(ctx); reason != allowed {
+	if reason := m.moveChain.Check(ctx); reason != allowed {
 		return nil, reason
 	}
 
@@ -256,5 +264,5 @@ func (m *Match) ValidateAction(
 	ctx.roundID = roundID
 	ctx.requestID = requestID
 
-	return requestChain.Check(ctx)
+	return m.requestChain.Check(ctx)
 }
