@@ -55,6 +55,136 @@ namespace
 
 namespace UI
 {
+    ControlGroup::ControlGroup(std::initializer_list<ControlRef> controls)
+        : controls_(controls)
+    {
+        focusFirstAvailable();
+    }
+
+    void ControlGroup::focusFirstAvailable()
+    {
+        focused_ = nullptr;
+
+        for (ControlRef control : controls_)
+        {
+            if (control.get().canReceiveInput())
+            {
+                focused_ = &control.get();
+                return;
+            }
+        }
+    }
+
+    void ControlGroup::draw(bool focused, bool pressed) const
+    {
+        const Vector2 mouse = GetMousePosition();
+
+        for (const ControlRef& reference : controls_)
+        {
+            const Control& control = reference.get();
+
+            if (!control.isVisible())
+                continue;
+
+            const bool childFocused =
+                focused && (&control == focused_);
+
+            const bool childPressed =
+                pressed && childFocused &&
+                control.contains(mouse);
+
+            control.draw(childFocused, childPressed);
+        }
+    }
+
+    void ControlGroup::handleInput(
+        const ControlInput& input,
+        bool clicked
+    )
+    {
+        if (clicked)
+        {
+            const Vector2 mouse = GetMousePosition();
+
+            for (auto it = controls_.rbegin();
+                it != controls_.rend(); ++it)
+            {
+                Control& control = it->get();
+
+                if (!control.isVisible() ||
+                    !control.contains(mouse))
+                    continue;
+
+                if (control.isEnabled())
+                {
+                    focused_ = &control;
+                    control.handleInput(input, true);
+                }
+
+                return;
+            }
+
+            return;
+        }
+
+        if (!focused_ || !focused_->canReceiveInput())
+            focusFirstAvailable();
+
+        if (focused_ && focused_->canReceiveInput())
+            focused_->handleInput(input, false);
+    }
+
+    bool ControlGroup::moveFocus(bool backwards)
+    {
+        if (controls_.empty())
+        {
+            focused_ = nullptr;
+            return false;
+        }
+
+        auto current = std::find_if(
+            controls_.begin(),
+            controls_.end(),
+            [this](ControlRef control)
+            {
+                return &control.get() == focused_;
+            }
+        );
+
+        const std::size_t count = controls_.size();
+        std::size_t index;
+
+        if (current ==controls_.end())
+        {
+            index = backwards ? 0 : count - 1;
+        }
+        else
+        {
+            index = static_cast<std::size_t>(
+                current - controls_.begin()
+            );
+        }
+
+        for (std::size_t checked = 0; checked < count; ++checked)
+        {
+            if (backwards)
+                index = index == 0 ? count - 1 : index - 1;
+            else
+                index = (index + 1) % count;
+
+            Control& candidate = controls_[index].get();
+
+            if (candidate.canReceiveInput())
+            {
+                focused_ = &candidate;
+                return true;
+            }
+        }
+
+        focused_ = nullptr;
+        return false;
+    }
+
     bool Control::contains(Vector2 point) const
     {
         return CheckCollisionPointRec(point, bounds());
@@ -219,6 +349,11 @@ namespace UI
             const bool backwards =
                 IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
 
+            if (focused_ && focused_->canReceiveInput() &&
+                focused_->moveFocus(backwards))
+            {
+                return;
+            }
             moveFocus(backwards);
             return;
         }

@@ -1,6 +1,6 @@
 #include "RoundController.hpp"
 
-#include "Client.hpp"
+#include "IClient.hpp"
 #include "Game.hpp"
 
 #include <exception>
@@ -26,7 +26,7 @@ RoundController::Error RoundController::onPreparation(
 }
 
 RoundController::Error RoundController::onSetup(
-    const MatchSetupReceived& event, Client& client, Game& game)
+    const MatchSetupReceived& event, IClient& client, Game& game)
 {
     if (phase != Phase::AwaitingSetup || preparingRoundId != event.roundId)
         return "Received setup for an unexpected round.";
@@ -44,7 +44,7 @@ RoundController::Error RoundController::onSetup(
     nextRequestId = 1;
     client.matchReady(game.world.getRoundId());
 
-    if (client.getConnectionState() == Client::ConnectionState::Failed)
+    if (client.getConnectionState() == IClient::ConnectionState::Failed)
         return client.getError();
 
     enter(Phase::AwaitingStart);
@@ -116,7 +116,7 @@ RoundController::Error RoundController::onReset(
 }
 
 RoundController::Error RoundController::handleEvent(
-    const GameEvent& event, Client& client, Game& game)
+    const GameEvent& event, IClient& client, Game& game)
 {
     if (const auto* preparation = std::get_if<MatchPreparationStarted>(&event))
         return onPreparation(*preparation, game);
@@ -176,7 +176,7 @@ RoundController::Error RoundController::handleEvent(
 }
 
 bool RoundController::canSendGameplayRequest(
-    const Client& client, const Game& game) const
+    const IClient& client, const Game& game) const
 {
     const auto* player = game.world.getPlayer(game.lobby.getLocalPlayerId());
 
@@ -187,7 +187,7 @@ bool RoundController::canSendGameplayRequest(
 }
 
 RoundController::Error RoundController::move(
-    Direction direction, Client& client, const Game& game)
+    Direction direction, IClient& client, const Game& game)
 {
     if (!canSendGameplayRequest(client, game))
         return {};
@@ -199,7 +199,7 @@ RoundController::Error RoundController::move(
     return {};
 }
 
-RoundController::Error RoundController::placeBomb(Client& client, const Game& game)
+RoundController::Error RoundController::placeBomb(IClient& client, const Game& game)
 {
     if (!canSendGameplayRequest(client, game))
         return {};
@@ -212,7 +212,7 @@ RoundController::Error RoundController::placeBomb(Client& client, const Game& ga
 }
 
 RoundController::Error RoundController::requestReturnToLobby(
-    Client& client, const Game& game)
+    IClient& client, const Game& game)
 {
     if (phase != Phase::Finished || !client.isConnected() ||
         !result || pendingReturn || !game.lobby.isLocalPlayerLeader())
@@ -228,7 +228,7 @@ RoundController::Error RoundController::requestReturnToLobby(
     notice.clear();
     client.returnToLobby(result->roundId, *pendingReturn);
 
-    if (client.getConnectionState() == Client::ConnectionState::Failed)
+    if (client.getConnectionState() == IClient::ConnectionState::Failed)
         return client.getError();
 
     return {};

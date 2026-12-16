@@ -34,6 +34,11 @@ namespace UI
         bool contains(Vector2 point) const;
         bool canReceiveInput() const;
 
+        virtual bool moveFocus(bool backwards)
+        {
+            return false;
+        }
+
         virtual void draw(bool focused, bool pressed) const = 0;
         virtual void handleInput(const ControlInput& input, bool clicked) = 0;
 
@@ -83,6 +88,24 @@ namespace UI
         AcceptCharacter accepts_;
         ReadValue readValue_;
         RequestEdit requestEdit_;
+    };
+
+    class ControlGroup final : public Control
+    {
+    public:
+        using ControlRef = std::reference_wrapper<Control>;
+
+        explicit ControlGroup(std::initializer_list<ControlRef> controls);
+
+        void draw(bool focused, bool pressed) const override;
+        void handleInput(const ControlInput& input, bool clicked) override;
+        bool moveFocus(bool backwards) override;
+
+    private:
+        void focusFirstAvailable();
+
+        std::vector<ControlRef> controls_;
+        Control* focused_ = nullptr;
     };
 
     class Form

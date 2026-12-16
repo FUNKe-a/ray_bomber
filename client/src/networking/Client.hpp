@@ -3,6 +3,7 @@
 #include "Protocol.hpp"
 #include "GameEvent.hpp"
 #include "GameTypes.hpp"
+#include "IClient.hpp"
 
 #include <asio.hpp>
 
@@ -13,30 +14,30 @@
 #include <string>
 #include <vector>
 
-class Client
+class Client : public IClient
 {
 public:
-    enum class ConnectionState { Disconnected, Connecting, Connected, Failed };
-
     Client() = default;
-    ~Client();
-    void connect(const std::string& address, std::uint16_t port);
-    void poll();
-    void startReceiving();
-    void disconnect();
-    ConnectionState getConnectionState() const;
-    bool isConnected() const;
-    const std::string& getError() const;
+    ~Client() override;
 
-    void joinLobby(const std::string& name);
-    void setReady(bool ready);
-    void move(Direction direction, std::uint64_t roundId, std::uint64_t requestId);
-    void placeBomb(std::uint64_t roundId, std::uint64_t requestId);
-    void requestGameStart();
-    void matchReady(std::uint64_t roundId);
-    void returnToLobby(std::uint64_t roundId, std::uint64_t requestId);
+    void connect(const std::string& address, std::uint16_t port) override;
+    void poll() override;
+    void startReceiving() override;
+    void disconnect()  override;
 
-    bool receive(GameEvent& event);
+    ConnectionState getConnectionState() const override;
+    bool isConnected() const override;
+    const std::string& getError() const override;
+
+    void joinLobby(const std::string& name) override;
+    void setReady(bool ready) override;
+    void move(Direction direction, std::uint64_t roundId, std::uint64_t requestId) override;
+    void placeBomb(std::uint64_t roundId, std::uint64_t requestId) override;
+    void requestGameStart() override;
+    void matchReady(std::uint64_t roundId) override;
+    void returnToLobby(std::uint64_t roundId, std::uint64_t requestId) override;
+
+    bool receive(GameEvent& event) override;
 
 private:
     void send(const Envelope& message);

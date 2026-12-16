@@ -7,7 +7,7 @@
 #include <optional>
 #include <string>
 
-class Client;
+class IClient;
 class Game;
 
 class RoundController
@@ -31,21 +31,21 @@ public:
     const std::string& getNotice() const { return notice; }
     bool isWaitingForLobbyReset() const { return pendingReturn.has_value(); }
 
-    Error handleEvent(const GameEvent& event, Client& client, Game& game);
+    Error handleEvent(const GameEvent& event, IClient& client, Game& game);
     Error checkTimeout() const;
 
-    Error move(Direction direction, Client& client, const Game& game);
-    Error placeBomb(Client& client, const Game& game);
-    Error requestReturnToLobby(Client& client, const Game& game);
+    Error move(Direction direction, IClient& client, const Game& game);
+    Error placeBomb(IClient& client, const Game& game);
+    Error requestReturnToLobby(IClient& client, const Game& game);
 
 private:
     using Clock = std::chrono::steady_clock;
 
     void enter(Phase next);
-    bool canSendGameplayRequest(const Client& client, const Game& game) const;
+    bool canSendGameplayRequest(const IClient& client, const Game& game) const;
 
     Error onPreparation(const MatchPreparationStarted& event, const Game& game);
-    Error onSetup(const MatchSetupReceived& event, Client& client, Game& game);
+    Error onSetup(const MatchSetupReceived& event, IClient& client, Game& game);
     Error onEnd(const MatchEndedReceived& event, const Game& game);
     Error onReset(const LobbyResetReceived& event, Game& game);
 

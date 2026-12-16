@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Client.hpp"
+#include "ClientProxy.hpp"
 #include "Game.hpp"
 #include "GameTypes.hpp"
 #include "RoundController.hpp"
@@ -69,7 +69,8 @@ private:
     bool advanceConnection();
     void fail(std::string message);
 
-    Client client;
+    Client actualClient;
+    ClientProxy client;
     Game game;
     RoundController round;
 

@@ -19,9 +19,10 @@ const (
 
 // Room is the Mediator for the lobby and the match, and the State context.
 type Room struct {
-	lobby *gamelogic.Lobby
-	match *gamelogic.Match // Nil between rounds.
-	state roomState
+	lobby 			*gamelogic.Lobby
+	match 			*gamelogic.Match
+	state 			roomState
+	adminCommands	chan string
 }
 
 var (
@@ -30,7 +31,10 @@ var (
 )
 
 func NewRoom(mapDir string) (*Room, error) {
-	room := &Room{state: &lobbyState{}}
+	room := &Room{
+		state:		   &lobbyState{},
+		adminCommands: make(chan string, 16),
+	}
 	room.lobby = gamelogic.NewLobby(room)
 
 	if mapDir != "" {
@@ -40,6 +44,11 @@ func NewRoom(mapDir string) (*Room, error) {
 	}
 
 	return room, nil
+}
+
+// SubmitAdminCommand sends a command to the room's main execution loop.
+func (room *Room) SubmitAdminCommand(command string) {
+	room.adminCommands <- command
 }
 
 func (room *Room) current() roomState {
@@ -152,9 +161,22 @@ func (room *Room) Run(messages <-chan netio.MsgWrapper) {
 	ticker := time.NewTicker(time.Second / gamelogic.TickRateHz)
 	defer ticker.Stop()
 
-	for range ticker.C {
-		if !room.step(messages) {
-			return
+	for {
+		select {
+		case <-ticker.C:
+			if !room.step(messages) {
+				return
+			}
+
+		case command := <-room.adminCommands:
+			expression, err := ParseAdminCommand(command)
+			if err != nil {
+				slog.Warn("Invalid admin command", "command", command, "err", err)
+				continue
+			}
+
+			result := expression.Interpret(room)
+			slog.Info("Admin command executed", "command", command, "result", result)
 		}
 	}
 }

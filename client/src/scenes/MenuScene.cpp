@@ -97,6 +97,7 @@ struct MenuScene::Controls
     MenuLayout layout;
     UI::Button connect;
     UI::Button settings;
+    UI::ControlGroup menuButtons;
     UI::Form form;
 
     Controls(MenuScene& scene, Rectangle panel)
@@ -107,10 +108,12 @@ struct MenuScene::Controls
                     [&scene] { scene.pendingTransition =
                         SceneTransition{SceneType::Settings, {}};
                     }),
-          form{connect, settings}
+          menuButtons{connect, settings},
+          form{menuButtons}
     {
         connect.setBounds(layout.connectButton);
         settings.setBounds(layout.settingsButton);
+        menuButtons.setBounds(panel);
     }
 };
 

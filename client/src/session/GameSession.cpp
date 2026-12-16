@@ -5,7 +5,10 @@
 #include <exception>
 #include <stdexcept>
 
-GameSession::GameSession() = default;
+GameSession::GameSession()
+    : client(actualClient)
+{
+}
 
 void GameSession::enter(SessionPhase next)
 {

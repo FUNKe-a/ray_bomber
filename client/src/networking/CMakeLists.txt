@@ -3,6 +3,7 @@ add_library(networking)
 target_sources(networking
   PRIVATE
     Client.cpp
+    ClientProxy.cpp
     ProtobufAdapter.cpp
     ProtobufAdapter.hpp
 
@@ -10,6 +11,8 @@ target_sources(networking
     FILE_SET HEADERS
     FILES
       Client.hpp
+      ClientProxy.hpp
+      IClient.hpp
 )
 
 target_compile_definitions(networking

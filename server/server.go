@@ -3,6 +3,7 @@ package main
 //go:generate go run scripts/protobuf.go
 
 import (
+	"bufio"
 	"flag"
 	"log/slog"
 	"net"
@@ -41,6 +42,20 @@ func main() {
 
 	messages := make(chan netio.MsgWrapper, 30)
 	go room.Run(messages)
+
+	go func() {
+		scanner := bufio.NewScanner(os.Stdin)
+
+		slog.Info("Admin console ready. Type 'help' for commands.")
+
+		for scanner.Scan() {
+			room.SubmitAdminCommand(scanner.Text())
+		}
+
+		if err := scanner.Err(); err != nil {
+			slog.Error("Failed to read admin command", "err", err)
+		}
+	}()
 
 	for {
 		conn, err := ln.Accept()
