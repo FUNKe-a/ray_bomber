@@ -6,7 +6,6 @@ import (
 	"github.com/FUNKe-a/ray_bomber/server/internal/gen/protocol"
 )
 
-// The results screen: the leader can send everyone back to the lobby.
 type finishedState struct {
 	baseState
 }
@@ -36,7 +35,6 @@ func (*finishedState) returnToLobby(room *Room, conn net.Conn, msg *protocol.Ret
 		return reject(protocol.RejectionReason_REJECTION_INVALID_REQUEST)
 	}
 
-	// Only the leader may end the results screen.
 	if !room.lobby.IsLeader(conn) {
 		return reject(protocol.RejectionReason_REJECTION_NOT_LEADER)
 	}

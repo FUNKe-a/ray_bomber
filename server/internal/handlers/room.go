@@ -17,24 +17,18 @@ const (
 	preparationTimeout  = 15 * time.Second
 )
 
-// Room is the Mediator between its colleagues, the lobby and the match.
-// They report events to the room and never call each other. The room is
-// also the only part that talks to the network.
-// The room is also the State pattern's context: it keeps the current
-// phase and delegates every request and tick to it.
+// Room is the Mediator for the lobby and the match, and the State context.
 type Room struct {
 	lobby *gamelogic.Lobby
 	match *gamelogic.Match // Nil between rounds.
 	state roomState
 }
 
-// The room implements both colleagues' mediator interfaces.
 var (
 	_ gamelogic.LobbyMediator = (*Room)(nil)
 	_ gamelogic.MatchMediator = (*Room)(nil)
 )
 
-// Creates a room in the lobby phase. An empty mapDir uses the default arena.
 func NewRoom(mapDir string) (*Room, error) {
 	room := &Room{state: &lobbyState{}}
 	room.lobby = gamelogic.NewLobby(room)
@@ -62,8 +56,6 @@ func (room *Room) isPlaying() bool {
 	return playing
 }
 
-// ---- Lobby colleague notifications ----
-
 func (room *Room) MemberLeft(conn net.Conn, member *protocol.PlayerInfo) {
 	if room.match != nil {
 		room.match.RemovePlayer(conn)
@@ -81,7 +73,6 @@ func (room *Room) MemberLeft(conn net.Conn, member *protocol.PlayerInfo) {
 	}
 	room.logSendError(room.broadcastToLobby(left))
 
-	// An empty room always goes back to the lobby.
 	if room.lobby.IsEmpty() {
 		room.match = nil
 		room.enter(&lobbyState{})
@@ -92,21 +83,14 @@ func (room *Room) LeaderChanged(leaderID uint32) {
 	room.logSendError(room.announceLeader(leaderID))
 }
 
-// ---- Match colleague notifications ----
-
-// A new round uses the next map in the rotation.
 func (room *Room) MatchStarted() {
 	room.lobby.AdvanceMapRotation()
 }
 
-// The results screen follows the round.
 func (room *Room) RoundEnded() {
 	room.enter(&finishedState{})
 }
 
-// ---- Coordination used by the states ----
-
-// Discards the round and returns everyone to the lobby.
 func (room *Room) backToLobby(reason protocol.LobbyResetReason) error {
 	room.enter(&lobbyState{})
 
@@ -158,14 +142,11 @@ func (room *Room) announceLeader(leaderID uint32) error {
 	})
 }
 
-// Notifications return nothing, so their send failures are logged here.
 func (room *Room) logSendError(err error) {
 	if err != nil {
 		slog.Warn("Room broadcast failed", "err", err)
 	}
 }
-
-// ---- Simulation loop ----
 
 func (room *Room) Run(messages <-chan netio.MsgWrapper) {
 	ticker := time.NewTicker(time.Second / gamelogic.TickRateHz)

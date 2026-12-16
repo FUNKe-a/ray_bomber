@@ -9,7 +9,6 @@ import (
 	netio "github.com/FUNKe-a/ray_bomber/server/internal/net_io"
 )
 
-// Players join, toggle readiness, and the leader starts a round.
 type lobbyState struct {
 	baseState
 }
@@ -27,7 +26,6 @@ func (*lobbyState) join(room *Room, conn net.Conn, msg *protocol.JoinLobbyReques
 		return err
 	}
 
-	// The new player receives everyone who joined before them.
 	players := make([]*protocol.PlayerInfo, 0, len(lobby.Members)-1)
 	for _, p := range lobby.Members {
 		if p.GetId() != id {
@@ -87,7 +85,6 @@ func (*lobbyState) setReady(room *Room, conn net.Conn, msg *protocol.UpdateReady
 	})
 }
 
-// Only the leader can start, with at least two players who are all ready.
 func (*lobbyState) requestStart(room *Room, conn net.Conn) error {
 	lobby := room.lobby
 	if !lobby.IsLeader(conn) || len(lobby.Members) < 2 {
@@ -120,7 +117,6 @@ func (*lobbyState) requestStart(room *Room, conn net.Conn) error {
 	return errors.Join(startErr, sendMatchSetup(room))
 }
 
-// Sends every player the board, rules and spawn points to load.
 func sendMatchSetup(room *Room) error {
 	match := room.match
 

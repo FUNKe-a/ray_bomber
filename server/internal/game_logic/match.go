@@ -35,9 +35,7 @@ func (player *MatchPlayer) GetSpawn() *protocol.Cell {
 	}
 }
 
-// Mediator pattern: the match is a colleague of the game room. It reports
-// when its round starts and ends, and never talks to the lobby or the
-// network itself.
+// Mediator pattern: the match is a colleague of the room.
 type MatchMediator interface {
 	MatchStarted()
 	RoundEnded()
@@ -45,7 +43,7 @@ type MatchMediator interface {
 
 type Match struct {
 	id       uint64
-	mediator MatchMediator // Optional: nil sends no notifications.
+	mediator MatchMediator // May be nil.
 	Players  map[net.Conn]*MatchPlayer
 
 	// This board contains only floor, walls, and crates.
@@ -63,7 +61,8 @@ type Match struct {
 	bonusStrategy BonusStrategy
 	nextBombID    uint64
 
-	explosionStrategy  ExplosionStrategy
+	explosionStrategy ExplosionStrategy
+
 	lastSnapshot       []protocol.Terrain
 	statsChanged       bool
 	pendingDisconnects []*protocol.PlayerEliminated
@@ -227,54 +226,15 @@ func (m *Match) MovePlayer(
 	conn net.Conn,
 	step *protocol.Cell,
 ) (*protocol.Cell, protocol.RejectionReason) {
-	player, exists := m.Players[conn]
-	if !exists {
-		return nil,
-			protocol.RejectionReason_REJECTION_INVALID_REQUEST
+	ctx := m.newContext(conn)
+	ctx.step = &Position{X: step.GetX(), Y: step.GetY()}
+
+	if reason := moveChain.Check(ctx); reason != allowed {
+		return nil, reason
 	}
 
-	if player.Eliminated || player.lives == 0 {
-		return nil, protocol.RejectionReason_REJECTION_PLAYER_ELIMINATED
-	}
-
-	if m.serverTick < player.nextMoveTick {
-		return nil,
-			protocol.RejectionReason_REJECTION_MOVE_COOLDOWN
-	}
-
-	position := Position{
-		X: player.position.X + step.GetX(),
-		Y: player.position.Y + step.GetY(),
-	}
-
-	width := int32(m.board.GetWidth())
-	height := int32(m.board.GetHeight())
-
-	if position.X < 0 || position.X >= width ||
-		position.Y < 0 || position.Y >= height {
-		return nil,
-			protocol.RejectionReason_REJECTION_TILE_BLOCKED
-	}
-
-	index := int(position.Y)*int(width) + int(position.X)
-
-	if m.board.Cells[index] != protocol.Terrain_TERRAIN_FLOOR {
-		return nil,
-			protocol.RejectionReason_REJECTION_TILE_BLOCKED
-	}
-
-	if _, occupied := m.bombAt[position]; occupied {
-		return nil,
-			protocol.RejectionReason_REJECTION_TILE_BLOCKED
-	}
-
-	for _, other := range m.Players {
-		if !other.Eliminated && other.position == position {
-			return nil, protocol.RejectionReason_REJECTION_TILE_BLOCKED
-		}
-	}
-
-	player.position = position
+	player := ctx.player
+	player.position = ctx.cell()
 	m.collectBonus(player)
 	m.applyBlastDamage(player)
 
@@ -282,9 +242,9 @@ func (m *Match) MovePlayer(
 		m.serverTick + uint64(player.abilities.GetMovementIntervalTicks())
 
 	return &protocol.Cell{
-		X: position.X,
-		Y: position.Y,
-	}, protocol.RejectionReason_REJECTION_UNSPECIFIED
+		X: player.position.X,
+		Y: player.position.Y,
+	}, allowed
 }
 
 func (m *Match) ValidateAction(
@@ -292,29 +252,9 @@ func (m *Match) ValidateAction(
 	roundID uint64,
 	requestID uint64,
 ) protocol.RejectionReason {
-	if !m.started {
-		return protocol.RejectionReason_REJECTION_WRONG_PHASE
-	}
+	ctx := m.newContext(conn)
+	ctx.roundID = roundID
+	ctx.requestID = requestID
 
-	if roundID != m.id {
-		return protocol.RejectionReason_REJECTION_STALE_ROUND
-	}
-
-	player, exists := m.Players[conn]
-	if !exists {
-		return protocol.RejectionReason_REJECTION_INVALID_REQUEST
-	}
-
-	if requestID == 0 || requestID <= player.lastRequestID {
-		return protocol.RejectionReason_REJECTION_INVALID_REQUEST
-	}
-
-	// A rejected gameplay attempt also consumes its request ID.
-	player.lastRequestID = requestID
-
-	if player.Eliminated || player.lives == 0 {
-		return protocol.RejectionReason_REJECTION_PLAYER_ELIMINATED
-	}
-
-	return protocol.RejectionReason_REJECTION_UNSPECIFIED
+	return requestChain.Check(ctx)
 }
