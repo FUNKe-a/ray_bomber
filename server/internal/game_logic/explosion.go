@@ -7,9 +7,11 @@ type Position struct {
 	Y int32
 }
 
+// Iterator: the aggregate that creates ray iterators.
 type ExplosionBoard interface {
 	TerrainAt(Position) protocol.Terrain
 	HasBomb(Position) bool
+	Ray(origin Position, direction Position, blastRange uint32) CellIterator
 }
 
 type ExplosionStrategy interface {
@@ -92,7 +94,7 @@ func calculateRays(
 	cells := []Position{origin}
 
 	for _, direction := range directions {
-		ray := newRayIterator(board, origin, direction, blastRange)
+		ray := board.Ray(origin, direction, blastRange)
 		for ray.HasNext() {
 			cells = append(cells, ray.Next())
 		}
@@ -101,27 +103,18 @@ func calculateRays(
 	return cells
 }
 
-// Iterator: yields the cells one explosion ray reaches, nearest first.
+type CellIterator interface {
+	HasNext() bool
+	Next() Position
+}
+
+// Yields the cells one explosion ray reaches, nearest first.
 type RayIterator struct {
 	board     ExplosionBoard
 	current   Position
 	direction Position
 	remaining uint32
 	stopped   bool
-}
-
-func newRayIterator(
-	board ExplosionBoard,
-	origin Position,
-	direction Position,
-	blastRange uint32,
-) *RayIterator {
-	return &RayIterator{
-		board:     board,
-		current:   origin,
-		direction: direction,
-		remaining: blastRange,
-	}
 }
 
 func (it *RayIterator) HasNext() bool {
@@ -189,6 +182,14 @@ func (view explosionView) TerrainAt(
 	index := int(position.Y)*int(width) + int(position.X)
 
 	return view.board.Cells[index]
+}
+
+func (view explosionView) Ray(
+	origin Position,
+	direction Position,
+	blastRange uint32,
+) CellIterator {
+	return view.Ray(origin, direction, blastRange)
 }
 
 func (view explosionView) HasBomb(position Position) bool {
