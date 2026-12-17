@@ -65,8 +65,23 @@ func (e *PlayersExpression) Interpret(room *Room) string {
 	return strings.TrimSpace(result.String())
 }
 
-// ParseAdminCommand paverčia tekstinę komandą į jos išraiškos objektą.
-func ParseAdminCommand(input string) (AdminExpression, error) {
+// SequenceExpression interpretuoja kelių išraiškų seką.
+type SequenceExpression struct {
+	expressions []AdminExpression
+}
+
+func (e *SequenceExpression) Interpret(room *Room) string {
+	results := make([]string, 0, len(e.expressions))
+
+	for _, expression := range e.expressions {
+		results = append(results, expression.Interpret(room))
+	}
+
+	return strings.Join(results, "\n\n")
+}
+
+// parseSingleAdminCommand paverčia vieną komandą į išraiškos objektą.
+func parseSingleAdminCommand(input string) (AdminExpression, error) {
 	switch strings.ToLower(strings.TrimSpace(input)) {
 	case "help":
 		return &HelpExpression{}, nil
@@ -80,4 +95,38 @@ func ParseAdminCommand(input string) (AdminExpression, error) {
 	default:
 		return nil, fmt.Errorf("unknown command: %s", input)
 	}
+}
+
+
+// ParseAdminCommand paverčia vieną komandą arba komandų seką į išraišką.
+func ParseAdminCommand(input string) (AdminExpression, error) {
+	input = strings.TrimSpace(input)
+	if input == "" {
+		return nil, fmt.Errorf("empty admin command")
+	}
+
+	commands := strings.Split(input, ";")
+
+	if len(commands) == 1 {
+		return parseSingleAdminCommand(commands[0])
+	}
+
+	sequence := &SequenceExpression{
+		expressions: make([]AdminExpression, 0, len(commands)),
+	}
+
+	for _, command := range commands {
+		if strings.TrimSpace(command) == "" {
+			return nil, fmt.Errorf("empty command in sequence")
+		}
+
+		expression, err := parseSingleAdminCommand(command)
+		if err != nil {
+			return nil, err
+		}
+
+		sequence.expressions = append(sequence.expressions, expression)
+	}
+
+	return sequence, nil
 }
