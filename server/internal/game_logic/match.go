@@ -63,7 +63,6 @@ type Match struct {
 
 	explosionStrategy ExplosionStrategy
 
-
 	lastSnapshot       []protocol.Terrain
 	statsChanged       bool
 	pendingDisconnects []*protocol.PlayerEliminated
@@ -227,10 +226,18 @@ func (m *Match) MovePlayer(
 	conn net.Conn,
 	step *protocol.Cell,
 ) (*protocol.Cell, protocol.RejectionReason) {
+	chain := &InMatchCheck{}
+	chain.SetNext(&AliveCheck{}).
+		SetNext(&CooldownCheck{}).
+		SetNext(&InBoundsCheck{}).
+		SetNext(&FloorCheck{}).
+		SetNext(&NoBombCheck{}).
+		SetNext(&NoOtherPlayerCheck{})
+
 	ctx := m.newContext(conn)
 	ctx.step = &Position{X: step.GetX(), Y: step.GetY()}
 
-	if reason := moveChain.Check(ctx); reason != allowed {
+	if reason := chain.Check(ctx); reason != allowed {
 		return nil, reason
 	}
 
@@ -253,9 +260,15 @@ func (m *Match) ValidateAction(
 	roundID uint64,
 	requestID uint64,
 ) protocol.RejectionReason {
+	chain := &StartedCheck{}
+	chain.SetNext(&RoundCheck{}).
+		SetNext(&InMatchCheck{}).
+		SetNext(&RequestIDCheck{}).
+		SetNext(&AliveCheck{})
+
 	ctx := m.newContext(conn)
 	ctx.roundID = roundID
 	ctx.requestID = requestID
 
-	return requestChain.Check(ctx)
+	return chain.Check(ctx)
 }

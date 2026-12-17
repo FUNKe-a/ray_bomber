@@ -22,8 +22,15 @@ func (m *Match) PlaceBomb(
 	conn net.Conn,
 	ownerID uint32,
 ) (uint64, protocol.RejectionReason) {
+	chain := &InMatchCheck{}
+	chain.SetNext(&AliveCheck{}).
+		SetNext(&BombCapacityCheck{}).
+		SetNext(&NoBombCheck{}).
+		SetNext(&FloorCheck{}).
+		SetNext(&BombIDCheck{})
+
 	ctx := m.newContext(conn)
-	if reason := m.bombChain.Check(ctx); reason != allowed {
+	if reason := chain.Check(ctx); reason != allowed {
 		return 0, reason
 	}
 	player := ctx.player

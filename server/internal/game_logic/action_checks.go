@@ -8,12 +8,6 @@ import (
 
 const allowed = protocol.RejectionReason_REJECTION_UNSPECIFIED
 
-var (
-	requestChain = newRequestChain()
-	moveChain    = newMoveChain()
-	bombChain    = newBombChain()
-)
-
 // Chain of Responsibility: each check rejects the action or passes it on.
 type ActionCheck interface {
 	SetNext(next ActionCheck) ActionCheck
@@ -56,36 +50,6 @@ func (b *baseCheck) passOn(ctx *ActionContext) protocol.RejectionReason {
 		return allowed
 	}
 	return b.next.Check(ctx)
-}
-
-func newRequestChain() ActionCheck {
-	first := &StartedCheck{}
-	first.SetNext(&RoundCheck{}).
-		SetNext(&InMatchCheck{}).
-		SetNext(&RequestIDCheck{}).
-		SetNext(&AliveCheck{})
-	return first
-}
-
-func newMoveChain() ActionCheck {
-	first := &InMatchCheck{}
-	first.SetNext(&AliveCheck{}).
-		SetNext(&CooldownCheck{}).
-		SetNext(&InBoundsCheck{}).
-		SetNext(&FloorCheck{}).
-		SetNext(&NoBombCheck{}).
-		SetNext(&NoOtherPlayerCheck{})
-	return first
-}
-
-func newBombChain() ActionCheck {
-	first := &InMatchCheck{}
-	first.SetNext(&AliveCheck{}).
-		SetNext(&BombCapacityCheck{}).
-		SetNext(&NoBombCheck{}).
-		SetNext(&FloorCheck{}).
-		SetNext(&BombIDCheck{})
-	return first
 }
 
 type StartedCheck struct{ baseCheck }
