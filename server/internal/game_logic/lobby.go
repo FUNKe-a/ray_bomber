@@ -32,7 +32,7 @@ type Lobby struct {
 	matchCounter uint64
 	joinOrder    []net.Conn
 	rotation     *mapRotation
-	mediator     LobbyMediator // May be nil.
+	mediator     LobbyMediator
 }
 
 func NewLobby(mediator LobbyMediator) *Lobby {

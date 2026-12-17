@@ -43,7 +43,7 @@ type MatchMediator interface {
 
 type Match struct {
 	id       uint64
-	mediator MatchMediator // May be nil.
+	mediator MatchMediator
 	Players  map[net.Conn]*MatchPlayer
 
 	// This board contains only floor, walls, and crates.
@@ -63,9 +63,6 @@ type Match struct {
 
 	explosionStrategy ExplosionStrategy
 
-	requestChain ActionCheck
-	moveChain    ActionCheck
-	bombChain    ActionCheck
 
 	lastSnapshot       []protocol.Terrain
 	statsChanged       bool
@@ -183,10 +180,6 @@ func NewMatch(lobbyMembers iter.Seq[net.Conn], gameMap *GameMap) *Match {
 		nextBombID:    1,
 
 		explosionStrategy: CrossBlastStrategy{},
-
-		requestChain: newRequestChain(),
-		moveChain:    newMoveChain(),
-		bombChain:    newBombChain(),
 	}
 
 	i := 0
@@ -237,7 +230,7 @@ func (m *Match) MovePlayer(
 	ctx := m.newContext(conn)
 	ctx.step = &Position{X: step.GetX(), Y: step.GetY()}
 
-	if reason := m.moveChain.Check(ctx); reason != allowed {
+	if reason := moveChain.Check(ctx); reason != allowed {
 		return nil, reason
 	}
 
@@ -264,5 +257,5 @@ func (m *Match) ValidateAction(
 	ctx.roundID = roundID
 	ctx.requestID = requestID
 
-	return m.requestChain.Check(ctx)
+	return requestChain.Check(ctx)
 }

@@ -8,6 +8,12 @@ import (
 
 const allowed = protocol.RejectionReason_REJECTION_UNSPECIFIED
 
+var (
+	requestChain = newRequestChain()
+	moveChain    = newMoveChain()
+	bombChain    = newBombChain()
+)
+
 // Chain of Responsibility: each check rejects the action or passes it on.
 type ActionCheck interface {
 	SetNext(next ActionCheck) ActionCheck
