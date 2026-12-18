@@ -189,7 +189,12 @@ func (view explosionView) Ray(
 	direction Position,
 	blastRange uint32,
 ) CellIterator {
-	return view.Ray(origin, direction, blastRange)
+	return &RayIterator{
+		board:     view,
+		current:   origin,
+		direction: direction,
+		remaining: blastRange,
+	}
 }
 
 func (view explosionView) HasBomb(position Position) bool {
