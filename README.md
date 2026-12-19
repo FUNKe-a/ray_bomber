@@ -104,6 +104,17 @@ go generate
 go run server.go
 ```
 
+### Playing on the same network
+
+By default, the server accepts connections only from this computer (`127.0.0.1:6769`).
+To listen on all IPv4 interfaces, run `go run server.go --listen` from `server`.
+You can combine both options with `go run server.go --listen --map-dir ./maps`.
+
+On the host computer, the client can use `127.0.0.1`. On other devices, open
+Settings and enter the host's Wi-Fi or Ethernet IPv4 address in **Server Name**
+and `6769` in **Port**. Find the address with `ipconfig` on Windows or
+`ip -4 addr` on Linux.
+
 ### Custom maps
 
 Run `go run server.go -map-dir ./maps` from `server` to rotate through numbered

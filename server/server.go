@@ -17,7 +17,13 @@ func main() {
 	setupLogLevel()
 
 	mapDir := flag.String("map-dir", "", "directory containing numbered ASCII map files")
+	listen := flag.Bool("listen", false, "allow connections on all IPv4 interfaces (TCP port 6769)")
 	flag.Parse()
+	if flag.NArg() != 0 {
+		slog.Error("Unexpected argument", "argument", flag.Arg(0))
+		flag.Usage()
+		os.Exit(2)
+	}
 
 	room, err := handlers.NewRoom(*mapDir)
 	if err != nil {
@@ -31,14 +37,18 @@ func main() {
 		slog.Info("Using default arena with random crates")
 	}
 
-	ln, err := net.Listen("tcp", "127.0.0.1:6769")
+	host := "127.0.0.1"
+	if *listen {
+		host = "0.0.0.0"
+	}
+	ln, err := net.Listen("tcp4", net.JoinHostPort(host, "6769"))
 	if err != nil {
 		slog.Error("Failed to listen", "err", err)
 		return
 	}
 	defer ln.Close()
 
-	slog.Info("TCP socket opened on 127.0.0.1:6769")
+	slog.Info("TCP socket opened", "address", ln.Addr().String())
 
 	messages := make(chan netio.MsgWrapper, 30)
 	go room.Run(messages)
