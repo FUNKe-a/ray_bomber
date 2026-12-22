@@ -18,7 +18,7 @@ func (layout *fileLayout) accept(visitor MapTileVisitor) {
 	}
 }
 
-func readFileLayout(path string) (*fileLayout, error) {
+func readFileLayout(path string, tiles *MapTileFactory) (*fileLayout, error) {
 	file, err := os.Open(path)
 	if err != nil {
 		return nil, err
@@ -43,7 +43,7 @@ func readFileLayout(path string) (*fileLayout, error) {
 				return nil, fmt.Errorf("row %d: more than %d tiles", row+1, mapWidth)
 			}
 
-			tile := newMapTile(symbol)
+			tile := tiles.GetTile(symbol)
 			if tile == nil {
 				return nil, fmt.Errorf(
 					"row %d, column %d: unknown tile %q", row+1, col+1, symbol,

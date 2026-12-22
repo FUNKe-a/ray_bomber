@@ -49,10 +49,13 @@ func loadMapRotation(dir string) (*mapRotation, error) {
 	}
 	slices.Sort(numbers)
 
+	// All map files share the same tile objects.
+	tiles := NewMapTileFactory()
+
 	rotation := &mapRotation{}
 	for _, number := range numbers {
 		path := filepath.Join(dir, names[number])
-		layout, err := readFileLayout(path)
+		layout, err := readFileLayout(path, tiles)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", path, err)
 		}
@@ -71,6 +74,10 @@ func loadMapRotation(dir string) (*mapRotation, error) {
 
 		rotation.layouts = append(rotation.layouts, layout)
 	}
+
+	slog.Info("Map tiles shared", "maps", len(rotation.layouts),
+		"cells", len(rotation.layouts)*mapWidth*mapHeight,
+		"tiles", tiles.TileCount())
 	return rotation, nil
 }
 

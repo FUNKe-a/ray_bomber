@@ -22,7 +22,8 @@ type MapTileVisitor interface {
 	VisitCrate(tile *CrateTile, position Position)
 }
 
-// A tile does not store its position. The layout passes it in.
+// Flyweight: a tile does not store its position. Every cell of the same
+// kind shares one tile object, and the layout passes the position in.
 type MapTile interface {
 	Accept(visitor MapTileVisitor, position Position)
 }
@@ -66,6 +67,33 @@ func newMapTile(symbol rune) MapTile {
 		return &CrateTile{bonus: bonus}
 	}
 	return nil
+}
+
+// Flyweight factory: creates each kind of tile once and then reuses it.
+// Tiles are never modified, so sharing them is safe.
+type MapTileFactory struct {
+	tiles map[rune]MapTile
+}
+
+func NewMapTileFactory() *MapTileFactory {
+	return &MapTileFactory{tiles: make(map[rune]MapTile)}
+}
+
+// Returns nil for an unknown symbol.
+func (f *MapTileFactory) GetTile(symbol rune) MapTile {
+	if tile, exists := f.tiles[symbol]; exists {
+		return tile
+	}
+
+	tile := newMapTile(symbol)
+	if tile != nil {
+		f.tiles[symbol] = tile
+	}
+	return tile
+}
+
+func (f *MapTileFactory) TileCount() int {
+	return len(f.tiles)
 }
 
 // Ignores every tile. Each visitor overrides the tiles it handles.
