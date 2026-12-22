@@ -2,6 +2,7 @@ package gamelogic
 
 import (
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -60,6 +61,14 @@ func loadMapRotation(dir string) (*mapRotation, error) {
 		if _, err := NewMapDirector(builder).Construct(); err != nil {
 			return nil, fmt.Errorf("%s: %w", path, err)
 		}
+
+		summary := &crateSummaryVisitor{}
+		layout.accept(summary)
+		slog.Info("Map crates", "file", names[number],
+			"empty", summary.empty,
+			"bonuses", summary.bonuses,
+			"penalties", summary.penalties)
+
 		rotation.layouts = append(rotation.layouts, layout)
 	}
 	return rotation, nil

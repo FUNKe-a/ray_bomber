@@ -8,17 +8,14 @@ import (
 	"github.com/FUNKe-a/ray_bomber/server/internal/gen/protocol"
 )
 
-type fileLayout [mapWidth * mapHeight]rune
+type fileLayout [mapWidth * mapHeight]MapTile
 
-var crateContents = map[rune]protocol.Terrain{
-	'C': protocol.Terrain_TERRAIN_UNSPECIFIED,
-	'B': protocol.Terrain_TERRAIN_BONUS_BOMB,
-	'b': protocol.Terrain_TERRAIN_PENALTY_BOMB,
-	'R': protocol.Terrain_TERRAIN_BONUS_RANGE,
-	'r': protocol.Terrain_TERRAIN_PENALTY_RANGE,
-	'S': protocol.Terrain_TERRAIN_BONUS_SPEED,
-	's': protocol.Terrain_TERRAIN_PENALTY_SPEED,
-	'+': protocol.Terrain_TERRAIN_BONUS_LIFE,
+// Visitor: the object structure. Passes every tile to the visitor in row order.
+func (layout *fileLayout) accept(visitor MapTileVisitor) {
+	for i, tile := range layout {
+		position := Position{X: int32(i % mapWidth), Y: int32(i / mapWidth)}
+		tile.Accept(visitor, position)
+	}
 }
 
 func readFileLayout(path string) (*fileLayout, error) {
@@ -46,13 +43,13 @@ func readFileLayout(path string) (*fileLayout, error) {
 				return nil, fmt.Errorf("row %d: more than %d tiles", row+1, mapWidth)
 			}
 
-			_, crate := crateContents[symbol]
-			if !crate && symbol != '#' && symbol != '.' && symbol != 'P' {
+			tile := newMapTile(symbol)
+			if tile == nil {
 				return nil, fmt.Errorf(
 					"row %d, column %d: unknown tile %q", row+1, col+1, symbol,
 				)
 			}
-			layout[row*mapWidth+col] = symbol
+			layout[row*mapWidth+col] = tile
 			col++
 		}
 
@@ -80,43 +77,59 @@ func (b *fileMapBuilder) Reset() {
 	b.result = newFloorMap()
 }
 
+// Each build step is a visitor that handles only one type of tile.
 func (b *fileMapBuilder) BuildSpawns() {
-	for i, symbol := range b.layout {
-		if symbol == 'P' {
-			b.result.Spawns = append(b.result.Spawns, &protocol.Cell{
-				X: int32(i % mapWidth),
-				Y: int32(i / mapWidth),
-			})
-		}
-	}
+	b.layout.accept(&spawnVisitor{result: b.result})
 }
 
 func (b *fileMapBuilder) BuildWalls() {
-	for i, symbol := range b.layout {
-		if symbol == '#' {
-			b.result.Board.Cells[i] = protocol.Terrain_TERRAIN_WALL
-		}
-	}
+	b.layout.accept(&wallVisitor{board: b.result.Board})
 }
 
 func (b *fileMapBuilder) BuildCrates() {
-	bonuses := make(FixedBonuses)
-	for i, symbol := range b.layout {
-		bonus, crate := crateContents[symbol]
-		if !crate {
-			continue
-		}
-
-		// All crates look identical to clients until destroyed.
-		b.result.Board.Cells[i] = protocol.Terrain_TERRAIN_CRATE
-		if bonus != protocol.Terrain_TERRAIN_UNSPECIFIED {
-			position := Position{X: int32(i % mapWidth), Y: int32(i / mapWidth)}
-			bonuses[position] = bonus
-		}
-	}
-	b.result.Bonuses = bonuses
+	visitor := &crateVisitor{board: b.result.Board, bonuses: make(FixedBonuses)}
+	b.layout.accept(visitor)
+	b.result.Bonuses = visitor.bonuses
 }
 
 func (b *fileMapBuilder) GetMap() *GameMap {
 	return b.result
+}
+
+type spawnVisitor struct {
+	baseTileVisitor
+	result *GameMap
+}
+
+func (v *spawnVisitor) VisitSpawn(_ *SpawnTile, position Position) {
+	v.result.Spawns = append(v.result.Spawns, &protocol.Cell{
+		X: position.X,
+		Y: position.Y,
+	})
+}
+
+type wallVisitor struct {
+	baseTileVisitor
+	board *protocol.Board
+}
+
+func (v *wallVisitor) VisitWall(_ *WallTile, position Position) {
+	index := int(position.Y)*mapWidth + int(position.X)
+	v.board.Cells[index] = protocol.Terrain_TERRAIN_WALL
+}
+
+type crateVisitor struct {
+	baseTileVisitor
+	board   *protocol.Board
+	bonuses FixedBonuses
+}
+
+func (v *crateVisitor) VisitCrate(tile *CrateTile, position Position) {
+	// All crates look identical to clients until destroyed.
+	index := int(position.Y)*mapWidth + int(position.X)
+	v.board.Cells[index] = protocol.Terrain_TERRAIN_CRATE
+
+	if tile.bonus != protocol.Terrain_TERRAIN_UNSPECIFIED {
+		v.bonuses[position] = tile.bonus
+	}
 }
